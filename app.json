@@ -1,0 +1,126 @@
+{
+  "expo": {
+    "name": "CareAlarm",
+    "slug": "carealarm",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "carealarm",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.archcoshi.carealarm",
+      "entitlements": {
+        "com.apple.developer.usernotifications.time-sensitive": true
+      },
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "audio",
+          "voip"
+        ]
+      },
+      "bitcode": false
+    },
+    "android": {
+      "package": "com.archcoshi.carealarm",
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "backgroundImage": "./assets/images/android-icon-background.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.FOREGROUND_SERVICE_PHONE_CALL",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+        "android.permission.MANAGE_OWN_CALLS",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.INTERNET",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WAKE_LOCK",
+        "android.permission.BLUETOOTH",
+        "android.permission.BIND_TELECOM_CONNECTION_SERVICE",
+        "android.permission.READ_PHONE_STATE",
+        "android.permission.READ_PHONE_NUMBERS",
+        "android.permission.CALL_PHONE"
+      ],
+      "blockedPermissions": [
+        "android.permission.CALL_PHONE",
+        "android.permission.READ_PHONE_STATE",
+        "android.permission.READ_PHONE_NUMBERS"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#208AEF",
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 76
+        }
+      ],
+      [
+        "react-native-alarm-scheduler",
+        {
+          "alarmKitUsageDescription": "CareAlarm rings like a phone call when it is time to take your medicine.",
+          "addUseExactAlarmPermission": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#1554C0"
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Record voice reminders and talk on video calls with your family."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Record video reminders and make video calls with your family.",
+          "microphonePermission": "Record voice reminders and talk on video calls with your family.",
+          "recordAudioAndroid": true
+        }
+      ],
+      "expo-video",
+      "expo-sqlite",
+      "expo-background-task",
+      "@livekit/react-native-expo-plugin",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Record video reminders and make video calls with your family.",
+          "microphonePermission": "Record voice reminders and talk on video calls with your family."
+        }
+      ],
+      "@config-plugins/react-native-callkeep",
+      "./plugins/with-calls",
+      "expo-asset"
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "fad9ff3b-7b40-47df-96a7-098f246ff1d4"
+      }
+    },
+    "owner": "archcoshi"
+  }
+}

@@ -1,0 +1,152 @@
+# CareAlarm
+
+Medication reminders that ring the patient like a phone call. Built with Expo SDK 58 and React Native 0.88. Runs on Android and iOS.
+
+- **Patient phone:** at medicine time it rings full-screen, even when locked. Tapping **Answer** opens a call screen. It plays the caregiver's recorded video or voice, or reads the medicine name aloud. Two big buttons: **I took it** / **Remind me in 10 min**. If nobody answers, it rings again 12 minutes later.
+- **Caregiver phone:** links to the patient with an 8-character code. Adds medicines, times, and a voice or video message. Sees 7 days of history (taken / missed / snoozed) and when the patient's phone was last online. Gets a free push alert if a dose is still unconfirmed 40 minutes after its time.
+- **Offline-first:** the patient's phone schedules all rings locally, three days ahead. Recordings are cached on the phone. Confirmations are saved locally and uploaded when there is signal. Weak data only delays syncing; it never stops a reminder.
+
+## Run it
+
+Native modules are required, so **Expo Go will not work**. Use a development build.
+
+1. Create a free [Supabase](https://supabase.com) project. In the dashboard:
+   - turn on **Authentication → Anonymous sign-ins**
+   - turn on the **pg_cron** and **pg_net** extensions
+   - paste [supabase/schema.sql](supabase/schema.sql) into the SQL editor and run it
+2. Copy `.env.example` to `.env.local` and fill in your project URL and publishable key.
+3. Replace `com.example.medicall` in [app.json](app.json) with your own app id. Then run `npx eas init` so push tokens have a `projectId`.
+4. For Android caregiver pushes, upload FCM V1 credentials with `eas credentials`. For iOS pushes, EAS creates the APNs key for you.
+5. Build and run on a **physical device**:
+   ```powershell
+   npx expo run:android
+   ```
+   Alternatively, use `eas build --profile development`. iOS builds need a Mac or EAS. AlarmKit cannot ring in the iOS Simulator.
+
+Tests: `npm test` checks the scheduling logic. `npm run test:db` runs the schema, row-level security, rate limit and missed-dose alert job against an in-memory Postgres.
+
+## How it works
+
+| Piece | Where |
+| --- | --- |
+| Which rings should exist (first ring, retry or snooze, 3-day window) | [src/lib/schedule.ts](src/lib/schedule.ts) (pure, tested) |
+| Arming them as native alarms; iOS < 26 falls back to notifications | [src/lib/alarms.ts](src/lib/alarms.ts) |
+| Sync: pull meds and media, push confirmations and planned doses | [src/lib/sync.ts](src/lib/sync.ts) |
+| Call screen | [src/app/call.tsx](src/app/call.tsx) |
+| Missed-dose push to caregivers (pg_cron every 5 min, Expo push API) | `alert_missed_doses()` in [supabase/schema.sql](supabase/schema.sql) |
+| Live video calls: token, ringing, call screens | [livekit-token](supabase/functions/livekit-token/index.ts), [src/lib/calls.ts](src/lib/calls.ts), [src/app/video.tsx](src/app/video.tsx) (see [Phase 2](#phase-2-live-video-calls)) |
+
+The patient's phone uploads its planned doses ahead of time as `pending`. Because of that, the server can still alert caregivers when the patient's phone is off, dead or offline. A late "taken" from the phone overwrites "missed" and does not send a second alert.
+
+Ringing uses [`react-native-alarm-scheduler`](https://github.com/prashantrajm/react-native-alarm-scheduler):
+
+- **Android:** uses `AlarmManager.setAlarmClock`. A foreground service keeps ringing through Doze and after the app is killed, and a full-screen ring screen shows over the lock screen.
+- **iOS 26+:** uses AlarmKit, Apple's official alarm API. It rings through silent mode and Focus.
+
+[Notifee](https://github.com/invertase/notifee), the usual choice, was archived in April 2026.
+
+**Running cost:** about $0 at small scale. Supabase free tier covers 500 MB of database and 1 GB of file storage, enough for roughly 250 thirty-second videos. Expo push is free and relays through FCM and APNs. There is no telephony.
+
+## Store policy risks, and how the design handles them
+
+### Google Play
+
+1. **Full-screen intent (`USE_FULL_SCREEN_INTENT`, Android 14+).** Play only pre-grants this to apps whose core function is calling or alarms. In the Play Console *Full-screen intent* declaration, declare the app as an **alarm** app (scheduled medicine alarms set by the user). If Google disagrees, the permission is not granted by default. The app checks for this and shows an **Allow full screen** button. Without the permission, the phone still rings with a heads-up notification; it just doesn't take over the lock screen.
+2. **Exact alarms.** The app uses `SCHEDULE_EXACT_ALARM`, which the user grants in Settings. It does **not** use `USE_EXACT_ALARM`, which Play restricts to alarm-clock and calendar apps. On Android 14+ it is denied by default for new installs, so the patient screen shows **Allow alarms** until it is granted. Set the phone up together with the patient.
+3. **Foreground service type `specialUse` (subtype `alarm`).** The alarm library declares it. Play Console asks for a justification and a short video. A suitable justification: "plays the medicine alarm and keeps the ringing screen alive until the patient answers."
+4. **Battery optimization.** The app does not request `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, which Play restricts. It opens the system battery list instead. This matters in the Philippines: Oppo, Vivo, Xiaomi, Realme and Transsion phones kill background apps aggressively. Also turn on "Autostart" for CareAlarm during setup ([dontkillmyapp.com](https://dontkillmyapp.com) has per-brand steps).
+5. **Health apps declaration and Data safety.** Medicine names and dose history are health data. Fill in the *Health apps* declaration and the Data safety form, and publish a privacy policy. In-app account deletion is built in (**Delete my account**). Play also asks for a web URL for deletion requests.
+6. **No fake phone UI.** The medicine ring screen is clearly CareAlarm and does not use the system dialer or `ConnectionService`. Only real caregiver video calls use a *self-managed* `ConnectionService` (see [Phase 2](#phase-2-live-video-calls)). The app requests no phone or call-log permissions.
+
+### Apple App Store
+
+1. **No CallKit or PushKit for reminders.** Pretending a reminder is a VoIP call breaks Apple's rules: iOS terminates apps that receive a VoIP push without reporting a real call, and review rejects fake calls. AlarmKit is the sanctioned way to ring on the lock screen. CallKit and PushKit are used only for real caregiver video calls (see [Phase 2](#phase-2-live-video-calls)).
+2. **AlarmKit (iOS 26+).** The user must allow it; the usage text is in app.json. On iOS the ring screen is the system's alarm UI (title plus an **Answer** button), not a custom screen. Answering may ask for Face ID or the passcode before the app opens. If AlarmKit is denied or unavailable (iPhone XS/XR and older cannot run iOS 26), the app falls back to **time-sensitive** local notifications. Those break through Focus but **not** silent mode.
+3. **Critical Alerts (optional).** To make the iOS < 26 fallback ring on silent, request the Critical Alerts entitlement from Apple; medical use is an accepted reason. This is not wired in because it needs Apple's approval first.
+4. **Guideline 1.4.1 (medical).** The app only repeats what the caregiver entered. It gives no dosing advice. Say this in the description.
+5. **5.1.1(v) account deletion:** built in. **Privacy nutrition label:** declare Health data (linked to the user, not used for tracking).
+6. **Background modes.** `processing` / background fetch (expo-background-task) re-syncs reminders. `voip` and `audio` are there only for live video calls, so a call keeps its sound when the phone is locked. Medicine rings never use them; keeping a reminder ringing with the audio mode is a common rejection reason.
+
+## Phase 2: live video calls
+
+A caregiver taps **📹 Video call** on a patient's medicines screen. The patient's phone rings like a real phone call. The patient answers with one big button and sees and hears the caregiver.
+
+Calls use [LiveKit](https://livekit.io). It is open source (Apache 2.0), has an official React Native SDK with an Expo config plugin, and handles weak networks itself (simulcast, dynacast, adaptive stream).
+
+### How a call works
+
+1. **Caregiver** opens [src/app/video.tsx](src/app/video.tsx) with `ring=1`. It asks the `livekit-token` Edge Function for a token.
+2. **[supabase/functions/livekit-token](supabase/functions/livekit-token/index.ts)** checks the caller with the caller's own JWT. `public.call_room(peer)` in [supabase/schema.sql](supabase/schema.sql) returns the room `call_<caregiver>_<patient>` only when the two are linked in `public.links`, in either direction; otherwise the function returns 403. It signs a 10-minute LiveKit token for that room only. When the caregiver is calling, it also rings the patient:
+   - **Android:** a high-priority, data-only FCM message through Expo push (`profiles.push_token`).
+   - **iOS:** a PushKit VoIP push sent straight to APNs (`profiles.voip_token`).
+3. **Patient phone rings** ([src/lib/calls.ts](src/lib/calls.ts)):
+   - **Android:** the push wakes the `medicall-call-push` notification task, even when the app was killed. The task reports the call to a **self-managed `ConnectionService`** ([react-native-callkeep](https://github.com/react-native-webrtc/react-native-callkeep)). The app then shows its own ringing UI: a heads-up notification with **Answer** / **Decline** buttons, or the full [incoming-call screen](src/app/incoming.tsx) when the app is open.
+   - **iOS:** native code from [plugins/with-calls.js](plugins/with-calls.js) reports the call to **CallKit** the moment the VoIP push arrives. iOS requires this before any JavaScript runs. CallKit shows the system call screen, including on the lock screen.
+4. **Patient answers.** The phone gets its own token for the same room and opens the call screen. If nobody answers within 45 seconds, both phones give up: the caregiver sees "did not answer".
+
+The medicine alarms (`react-native-alarm-scheduler`) are not involved. Reminders and calls ring through separate systems.
+
+### Weak-network fallback
+
+- Both phones join with the camera on.
+- If this phone's `ConnectionQuality` stays `Poor` (or `Lost`) for **more than 5 seconds**, it unpublishes its camera and stops receiving the other camera. Audio keeps going, and the screen says "Weak signal: voice only". One button, **Turn video back on**, restores video.
+- If the room is not connected within **15 seconds** (token request included), the call stops. On the patient's phone, the cached recorded video of the medicine that is due (or next) plays from the phone, with no data needed. This is `LocalMed.videoUri` from the normal sync; see `fallbackMed()` in [src/lib/schedule.ts](src/lib/schedule.ts). The caregiver gets **Try again**.
+
+### Setup
+
+1. Create a project on [LiveKit Cloud](https://cloud.livekit.io) (free "Build" plan). Copy its URL, API key and secret.
+2. For iOS: in the Apple Developer portal, create an **APNs auth key** (.p8). The same key works for VoIP pushes.
+3. Set the Edge Function secrets, then deploy:
+   ```powershell
+   npx supabase secrets set LIVEKIT_URL=wss://YOUR-PROJECT.livekit.cloud LIVEKIT_API_KEY=... LIVEKIT_API_SECRET=... APNS_KEY_ID=... APNS_TEAM_ID=... APNS_BUNDLE_ID=com.example.medicall "APNS_KEY_P8=$(Get-Content AuthKey_XXXX.p8 -Raw)"
+   ```
+   ```powershell
+   npx supabase functions deploy livekit-token
+   ```
+   For iOS **development** builds, also set `APNS_HOST=api.sandbox.push.apple.com`.
+4. Rebuild the app (`npx expo run:android` / `eas build`). The new native modules are LiveKit, WebRTC, CallKeep and the VoIP push module.
+5. Open the patient's app once with internet. It registers for call pushes then.
+
+If you already ran an older `schema.sql`, add the new pieces by hand: the `voip_token` column on `profiles`, its column grant, and the `call_room` function.
+
+**Tests:** `npm run test:db` checks `call_room` (linked pair from both sides gets the room; a stranger gets nothing) and that only the patient can set `voip_token`. The Edge Function type-checks with `deno check`. Calls themselves need two physical phones.
+
+### Cost
+
+- **LiveKit Cloud "Build" plan:** $0 with 5,000 WebRTC participant-minutes per month, as listed on [livekit.com/pricing](https://livekit.com/pricing) (verify before launch). A 10-minute 1:1 call uses 20 participant-minutes, so that is about 250 such calls a month. On the free plan the allowance is a hard cap, so there are no surprise bills.
+- **Past that:** self-host the open-source LiveKit server on a small VPS in Singapore (lowest latency to the Philippines, roughly $5–10/month) with unlimited minutes. Point `LIVEKIT_URL` and the keys at it; nothing in the app changes.
+- **Pushes:** Expo push and APNs are free.
+
+### Store policy for calls
+
+**Apple (CallKit / PushKit)**
+
+- PushKit VoIP pushes are sent **only** when a caregiver starts a real call, and every one is reported to CallKit at once in native code. iOS kills apps that receive a VoIP push without reporting a call, and stops delivering them after repeated misses. That is why reminders never use PushKit.
+- The CallKit screen shows "CareAlarm" and the caregiver's name. Calls are not added to the phone's Recents (`includesCallsInRecents: false`).
+- **China:** Apple rejects apps that use CallKit in the China storefront (a Chinese regulation). Leave China out of the App Store territories, or turn calls off there.
+- Background modes `voip` and `audio` are declared only for these calls. Describe the calling feature in the review notes and give the reviewer a linked caregiver/patient test pair.
+- Privacy label: add **Audio data** and **Photos or videos** (used for app functionality, not stored). Calls go through LiveKit and are not recorded.
+
+**Google Play (ConnectionService)**
+
+- CallKeep runs in **self-managed** mode: the app draws its own call UI and registers no `PhoneAccount` for the system dialer. Self-managed mode needs only `MANAGE_OWN_CALLS`, which is not a restricted permission. The `CALL_PHONE`, `READ_PHONE_STATE` and `READ_PHONE_NUMBERS` permissions that the CallKeep plugin adds are removed with `android.blockedPermissions` in [app.json](app.json). Play reviews those as call-log/phone permissions.
+- **Foreground service type `phoneCall|microphone`** (Android 14+): declare it in the Play Console as "ongoing video call that the user answered". It runs only while a call is active.
+- **Full-screen intent:** the alarm declaration already covers reminders. Calling is also an approved use of full-screen intents if you later add a full-screen incoming-call notification (see the shortcut below).
+- **High-priority FCM:** each call push shows a visible ringing notification. Android deprioritizes apps whose high-priority pushes show nothing.
+- Data safety: camera and microphone are used for app functionality and are not stored.
+
+### Not done yet
+
+- **Android ringing is a heads-up notification**, not a full-screen lock-screen takeover. Its sound plays once (see the `shortcut:` comment in `calls.ts`). A looping full-screen `CallStyle` notification needs a small native module, because `expo-notifications` has no full-screen intent.
+- If the caregiver hangs up before the patient answers, the patient's phone keeps ringing until its 45-second timeout. There is no cancel push yet.
+- The function does not rate-limit rings. Only linked caregivers can ring a patient.
+- Untested on real devices: the iOS PushKit plugin code compiles only on a Mac/EAS build, and CallKit and VoIP pushes need a physical iPhone.
+
+## Known limits
+
+- First setup needs internet once (anonymous sign-in). After that the patient's phone works offline.
+- Medicine changes reach the patient's phone when it next syncs: on app open, after each answered call, or through the background task (Android about every 15 min; iOS whenever the OS decides). Changes made while the patient's phone is offline can't produce missed-dose alerts until it syncs. The caregiver screen shows "Phone last online" for this reason.
+- Times are the patient's local wall-clock time. Doses already planned keep their original instant if the patient travels across time zones.
+- On iOS < 26, at most 60 rings are queued (the iOS limit is 64). They are topped up on each sync.
+- Supabase pauses free projects after a week with no API traffic. Patients' regular syncs keep it awake, but check this during testing pauses.
+- Replaced recordings stay cached on the patient's phone (see the `shortcut:` comment in `sync.ts`).
