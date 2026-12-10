@@ -16,7 +16,7 @@ Deno.serve(async (req) => {
   if (typeof peerId !== 'string') return json({ error: 'peerId required' }, 400);
   const jwt = req.headers.get('Authorization')?.replace(/^Bearer /, '') ?? '';
   // the caller's own rights: RLS decides what it can see, and call_room() is the link check
-  const db = createClient(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'), {
+  const db = createClient(env('SUPABASE_URL'), JSON.parse(env('SUPABASE_PUBLISHABLE_KEYS')).default, {
     global: { headers: { Authorization: `Bearer ${jwt}` } },
     auth: { persistSession: false },
   });
