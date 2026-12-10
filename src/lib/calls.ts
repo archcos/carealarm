@@ -44,6 +44,8 @@ export async function callToken(peerId: string, ring: boolean) {
 /** Patient: let caregivers ring this phone. */
 let registered: Promise<void> | undefined;
 export const registerCallPush = () => (registered ??= register().catch((e) => { registered = undefined; console.warn('registerCallPush', e); }));
+/** Another account is about to use this phone: its patient must register too. */
+export const resetCallPush = () => { registered = undefined; };
 
 async function register() {
   await setupCalls();
@@ -175,8 +177,8 @@ RNCallKeep.addEventListener('didDeactivateAudioSession', () => RTCAudioSession.a
 
 /** Call once the router is mounted: replays call events from before JS listened (cold start from a call). */
 export async function replayCallEvents() {
+  navReady = true; // before the role check: a patient may log in later in this run
   if (load('role') !== 'patient') return;
-  navReady = true;
   await setupCalls();
   for (const e of await RNCallKeep.getInitialEvents()) {
     if (e.name === 'RNCallKeepDidDisplayIncomingCall') onDisplayed(e.data);

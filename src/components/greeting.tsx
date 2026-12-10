@@ -1,0 +1,33 @@
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Pressable, View } from 'react-native';
+
+import { Avatar, Txt } from '@/components/ui';
+import { load } from '@/lib/store';
+import { myId, supabase } from '@/lib/supabase';
+
+/** Top of both home screens: hello, name, and the way to the account screen. */
+export function Greeting() {
+  const [name, setName] = useState(() => load('accounts').find((a) => a.id === load('me'))?.name ?? '');
+
+  useFocusEffect(useCallback(() => {
+    myId().then(async (id) => {
+      if (!id) return;
+      const { data } = await supabase.from('profiles').select('name').eq('id', id).maybeSingle();
+      if (data) setName(data.name);
+    });
+  }, []));
+
+  const hour = new Date().getHours();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 4, paddingHorizontal: 4 }}>
+      <View style={{ flex: 1 }}>
+        <Txt kind="small" muted>{hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}</Txt>
+        <Txt kind="title" numberOfLines={1}>{name || 'Hello'}</Txt>
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Settings" hitSlop={6} onPress={() => router.push('/account')} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+        <Avatar name={name} size={44} />
+      </Pressable>
+    </View>
+  );
+}

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "578694573055",
+    "project_id": "carealarm-f188a",
+    "storage_bucket": "carealarm-f188a.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:578694573055:android:5c6dfb7e060986b01c15ca",
+        "android_client_info": {
+          "package_name": "com.archcoshi.carealarm"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBac3bbIuboaidhXdrhakRCnnR0RpVRpPo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

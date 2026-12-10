@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, StyleSheet, View } from 'react-native';
 
-import { Body, Button, colors, Field, Screen } from '@/components/ui';
+import { Button, Card, Field, Screen, Section, Txt } from '@/components/ui';
 import { formatTime, parseTimes } from '@/lib/schedule';
 import { supabase } from '@/lib/supabase';
 import { uploadMedia } from '@/lib/sync';
@@ -90,22 +90,25 @@ export default function EditMed() {
 
   return (
     <Screen>
-      <Field label="Medicine name" value={name} onChangeText={setName} placeholder="Metformin" />
-      <Field label="Dose" value={dose} onChangeText={setDose} placeholder="500mg, 1 tablet" />
-      <Field label="Times" value={timesText} onChangeText={setTimesText} placeholder="8:00 AM, 8:00 PM" />
+      <Field label="Medicine name" value={name} onChangeText={setName} placeholder="e.g. Metformin" />
+      <Field label="Dose" value={dose} onChangeText={setDose} placeholder="e.g. 500mg, 1 tablet" />
+      <Field label="Times" value={timesText} onChangeText={setTimesText} placeholder="e.g. 8:00 AM, 8:00 PM" />
 
-      <Body>Reminder message (optional, up to {MAX_SECONDS}s). Without one, the phone reads the medicine name aloud.</Body>
-      {recState.isRecording ? (
-        <Button label={`⏹  Stop recording (${Math.round(recState.durationMillis / 1000)}s)`} color={colors.red} onPress={stopVoice} />
-      ) : (
-        <Button label={voice || paths.audio_path ? '🎙️  Re-record voice' : '🎙️  Record voice'} color={colors.muted} onPress={startVoice} />
-      )}
-      {voice && <Button label="▶️  Play my recording" color={colors.muted} onPress={() => { preview.seekTo(0); preview.play(); }} />}
-      <Button label={video || paths.video_path ? '🎥  Re-record video' : '🎥  Record video'} color={colors.muted} onPress={() => setFilming(true)} />
-      {(video || paths.video_path) && <Body muted>🎥 Video will play when the patient answers (instead of the voice).</Body>}
+      <Section>Reminder message (optional)</Section>
+      <Card>
+        <Txt muted>Record up to {MAX_SECONDS} seconds. Without one, the phone reads the medicine name aloud.</Txt>
+        {recState.isRecording ? (
+          <Button icon="stop" label={`Stop recording (${Math.round(recState.durationMillis / 1000)}s)`} kind="bad" onPress={stopVoice} />
+        ) : (
+          <Button icon="mic" label={voice || paths.audio_path ? 'Record voice again' : 'Record voice'} kind="soft" onPress={startVoice} />
+        )}
+        {voice && <Button label="Play my recording" icon="play" kind="soft" onPress={() => { preview.seekTo(0); preview.play(); }} />}
+        <Button icon="video" label={video || paths.video_path ? 'Record video again' : 'Record video'} kind="soft" onPress={() => setFilming(true)} />
+        {(video || paths.video_path) && <Txt kind="small" muted>The video plays when the patient answers (instead of the voice).</Txt>}
+      </Card>
 
-      <Button label={saving ? 'Saving…' : 'Save'} color={colors.green} disabled={saving || recState.isRecording} onPress={save} />
-      {medId && <Button label="Delete medicine" color={colors.red} onPress={remove} />}
+      <Button label={saving ? 'Saving…' : 'Save'} disabled={saving || recState.isRecording} onPress={save} />
+      {medId && <Button label="Delete medicine" icon="trash" kind="soft" onPress={remove} />}
     </Screen>
   );
 }
@@ -129,9 +132,9 @@ function VideoRecorder({ onDone }: { onDone: (uri?: string) => void }) {
   if (!cam?.granted || !mic?.granted)
     return (
       <Screen>
-        <Body>Camera and microphone permission are needed to record a video reminder.</Body>
+        <Txt>Camera and microphone permission are needed to record a video reminder.</Txt>
         <Button label="Allow" onPress={() => { askCam(); askMic(); }} />
-        <Button label="Cancel" color={colors.muted} onPress={() => onDone()} />
+        <Button label="Cancel" kind="soft" onPress={() => onDone()} />
       </Screen>
     );
 
@@ -140,11 +143,11 @@ function VideoRecorder({ onDone }: { onDone: (uri?: string) => void }) {
       <CameraView ref={camera} style={StyleSheet.absoluteFill} mode="video" facing="front" videoQuality="4:3" videoBitrate={1_000_000} />
       <View style={{ position: 'absolute', bottom: 40, left: 20, right: 20, gap: 12 }}>
         {recording ? (
-          <Button label="⏹  Stop" color={colors.red} onPress={() => camera.current?.stopRecording()} />
+          <Button label="Stop" icon="stop" kind="bad" onPress={() => camera.current?.stopRecording()} />
         ) : (
           <>
-            <Button label={`⏺  Record (max ${MAX_SECONDS}s)`} color={colors.red} onPress={record} />
-            <Button label="Cancel" color={colors.muted} onPress={() => onDone()} />
+            <Button icon="record" label={`Record (max ${MAX_SECONDS}s)`} kind="bad" onPress={record} />
+            <Button label="Cancel" kind="soft" onPress={() => onDone()} />
           </>
         )}
       </View>

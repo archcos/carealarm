@@ -5,11 +5,11 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { ConnectionQuality, RoomEvent, Track, type Participant } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import RNCallKeep from 'react-native-callkeep';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button, colors } from '@/components/ui';
+import { useTheme } from '@/components/theme';
+import { Backdrop, Button, RoundButton, Txt } from '@/components/ui';
 import { callToken, RING_MS } from '@/lib/calls';
 import { fallbackMed } from '@/lib/schedule';
 import { load } from '@/lib/store';
@@ -64,7 +64,7 @@ export default function Video() {
   if (ended) return <Ended reason={ended} name={name} onRetry={() => { setEnded(undefined); setConn(undefined); setAttempt((a) => a + 1); }} onClose={hangUp} />;
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <Backdrop>
       {conn ? (
         <LiveKitRoom
           serverUrl={conn.url}
@@ -79,15 +79,16 @@ export default function Video() {
           <InCall name={name} ringing={ring === '1'} onNoAnswer={() => stop('no-answer')} onPeerLeft={hangUp} onHangUp={hangUp} />
         </LiveKitRoom>
       ) : (
-        <View style={styles.center}><Text style={styles.big}>Connecting…</Text></View>
+        <View style={styles.center}><Txt kind="title" color="#FFFFFF">Connecting…</Txt></View>
       )}
-    </SafeAreaView>
+    </Backdrop>
   );
 }
 
 function InCall({ name, ringing, onNoAnswer, onPeerLeft, onHangUp }: {
   name?: string; ringing: boolean; onNoAnswer: () => void; onPeerLeft: () => void; onHangUp: () => void;
 }) {
+  const { c } = useTheme();
   const room = useRoomContext();
   const { localParticipant } = useLocalParticipant();
   const remotes = useRemoteParticipants();
@@ -140,26 +141,27 @@ function InCall({ name, ringing, onNoAnswer, onPeerLeft, onHangUp }: {
   return (
     <View style={{ flex: 1, gap: 16 }}>
       <View style={styles.top}>
-        <Text style={styles.name} accessibilityRole="header">{peer}</Text>
-        <Text style={styles.small}>
-          {!remotes.length ? (ringing ? 'Calling…' : 'Connecting…') : voiceOnly ? '🔈 Weak signal: voice only' : 'Video call'}
-        </Text>
+        <Txt kind="title" color={c.onHero}>{peer}</Txt>
+        <Txt color={c.onHeroMuted}>
+          {!remotes.length ? (ringing ? 'Calling…' : 'Connecting…') : voiceOnly ? 'Weak signal: voice only' : 'Video call'}
+        </Txt>
       </View>
       <View style={styles.stage}>
         {remoteCam && !voiceOnly ? (
           <VideoTrack trackRef={remoteCam} style={StyleSheet.absoluteFill} objectFit="cover" />
         ) : (
-          <Text style={styles.avatar}>{peer.slice(0, 1).toUpperCase() || '📞'}</Text>
+          <Txt kind="display" color={c.accent}>{peer.slice(0, 1).toUpperCase() || '?'}</Txt>
         )}
         {localCam && !voiceOnly && <VideoTrack trackRef={localCam} style={styles.self} objectFit="cover" mirror zOrder={1} />}
       </View>
-      {voiceOnly && <Button label="📹  Turn video back on" onPress={() => setVoiceOnly(false)} />}
-      <Button big label="End call" color={colors.red} onPress={onHangUp} />
+      {voiceOnly && <Button label="Turn video back on" icon="video" kind="glass" onPress={() => setVoiceOnly(false)} />}
+      <View style={{ alignItems: 'center' }}><RoundButton label="End call" icon="hangUp" color={c.decline} onPress={onHangUp} /></View>
     </View>
   );
 }
 
 function Ended({ reason, name, onRetry, onClose }: { reason: Ended; name?: string; onRetry: () => void; onClose: () => void }) {
+  const { c } = useTheme();
   const isPatient = load('role') === 'patient';
   // Patient on a dead connection: play the medicine's recorded video from the phone instead.
   const med = isPatient && reason === 'failed' ? fallbackMed(load('meds'), load('log'), Date.now()) : undefined;
@@ -171,29 +173,24 @@ function Ended({ reason, name, onRetry, onClose }: { reason: Ended; name?: strin
   }[reason];
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <Backdrop>
       <View style={styles.top}>
-        <Text style={styles.big}>{text}</Text>
-        {med && <Text style={styles.small}>Here is your message about {med.name}.</Text>}
+        <Txt kind="title" color={c.onHero} center>{text}</Txt>
+        {med && <Txt color={c.onHeroMuted} center>Here is your message about {med.name}.</Txt>}
       </View>
       {med ? <VideoView player={player} style={styles.video} contentFit="contain" nativeControls /> : <View style={{ flex: 1 }} />}
       <View style={{ gap: 16 }}>
-        {!isPatient && <Button big label="📞  Try again" color={colors.green} onPress={onRetry} />}
-        <Button label="Close" color={colors.muted} onPress={onClose} />
+        {!isPatient && <Button size="lg" label="Try again" icon="answer" kind="accent" onPress={onRetry} />}
+        <Button size="lg" label="Close" kind="glass" onPress={onClose} />
       </View>
-    </SafeAreaView>
+    </Backdrop>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#0B1F3A', padding: 20, gap: 16 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   top: { alignItems: 'center', gap: 8, paddingTop: 24 },
-  small: { color: '#C9D6EA', fontSize: 22, textAlign: 'center' },
-  name: { color: '#fff', fontSize: 40, fontWeight: '800', textAlign: 'center' },
-  big: { color: '#fff', fontSize: 30, fontWeight: '700', textAlign: 'center' },
   stage: { flex: 1, borderRadius: 16, backgroundColor: '#000', overflow: 'hidden', justifyContent: 'center', alignItems: 'center' },
-  avatar: { color: '#fff', fontSize: 96, fontWeight: '800' },
   self: { position: 'absolute', top: 12, right: 12, width: 110, height: 150, borderRadius: 12, overflow: 'hidden' },
   video: { flex: 1, borderRadius: 16, backgroundColor: '#000' },
 });

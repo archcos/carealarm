@@ -1,22 +1,35 @@
 // Device-local state. Everything the patient's phone needs to ring lives here, so reminders work offline.
 import 'expo-sqlite/localStorage/install';
 
+import { DEFAULT_LOOK, type Look } from './look';
 import type { DoseLog, Med } from './schedule';
 
 export type LocalMed = Med & { audioUri?: string; videoUri?: string };
 export type OutboxRow = { medication_id: string; scheduled_at: string; status: 'taken' | 'snoozed'; acted_at: string };
 export type AlarmRef = { medId: string; doseAt: number; at: number };
+export type Role = 'patient' | 'caregiver';
+export type Account = { id: string; role: Role; name: string; email?: string; refresh_token: string };
 export type IncomingCall = { callId: string; callerId: string; callerName: string; at: number; answered?: boolean };
 
-type Shape = {
-  role: 'patient' | 'caregiver' | null;
+// The active account's data. Other accounts' copies are parked under "<account id>:<key>" (park.ts).
+type AccountData = {
+  role: Role | null;
   meds: LocalMed[];
   log: DoseLog;
   outbox: OutboxRow[];
   alarms: Record<string, AlarmRef>; // native alarm id -> the ring it represents
   call: IncomingCall | null; // the video call ringing right now (patient)
 };
-const defaults: Shape = { role: null, meds: [], log: {}, outbox: [], alarms: {}, call: null };
+type Shape = AccountData & {
+  me: string | null; // id of the active account
+  setupDone: boolean; // the first-open look choices were made
+  look: Look; // colors, text size and shape, for everyone on this phone
+  accounts: Account[]; // accounts that can be reopened on this phone without a password
+};
+const accountDefaults: AccountData = { role: null, meds: [], log: {}, outbox: [], alarms: {}, call: null };
+const defaults: Shape = { ...accountDefaults, me: null, setupDone: false, look: DEFAULT_LOOK, accounts: [] };
+
+export const ACCOUNT_KEYS = Object.keys(accountDefaults);
 
 export function load<K extends keyof Shape>(key: K): Shape[K] {
   const raw = localStorage.getItem(key);

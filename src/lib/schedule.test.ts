@@ -1,7 +1,7 @@
 // Run: npm test   (Node's built-in runner; strips TS types natively)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { doseKey, dueDoses, fallbackMed, nextDose, parseTimes, planRings, RETRY_MIN, type Med } from './schedule.ts';
+import { doseKey, dueDoses, fallbackMed, nextDose, parseTimes, planRings, RETRY_MIN, todayDoses, type Med } from './schedule.ts';
 
 const at = (h: number, m = 0, dayOffset = 0) => new Date(2026, 11, 8 + dayOffset, h, m).getTime();
 const med: Med = { id: 'm1', name: 'Metformin', dose: '500mg', times: ['08:00', '20:00'] };
@@ -50,6 +50,15 @@ test('dueDoses and nextDose', () => {
   assert.equal(dueDoses([med], {}, at(9)).length, 0); // past the missed cutoff
   assert.equal(dueDoses([med], { [doseKey('m1', at(8))]: { status: 'taken', at: 0 } }, at(8, 5)).length, 0);
   assert.equal(nextDose([med], at(21))?.doseAt, at(8, 0, 1));
+});
+
+test('todayDoses shows taken, unanswered, due and later doses', () => {
+  const all: Med = { ...med, times: ['06:00', '07:00', '08:00', '20:00'] };
+  const log = { [doseKey('m1', at(6))]: { status: 'taken' as const, at: at(6, 1) } };
+  assert.deepEqual(todayDoses([all], log, at(8, 5)).map((d) => d.state), ['taken', 'past', 'due', 'later']);
+  // changed at 07:30: the 07:00 dose is not held against the patient
+  const changed = { ...all, updated_at: new Date(at(7, 30)).toISOString() };
+  assert.deepEqual(todayDoses([changed], log, at(8, 5)).map((d) => d.state), ['taken', 'due', 'later']);
 });
 
 test('fallbackMed prefers the due medicine with a video, then the next one', () => {

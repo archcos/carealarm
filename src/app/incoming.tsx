@@ -1,17 +1,18 @@
-// Android incoming video call (iOS uses the CallKit screen). Two huge buttons, like the medicine call screen.
+// Android incoming video call (iOS uses the CallKit screen).
 import { router } from 'expo-router';
 import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import RNCallKeep from 'react-native-callkeep';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Button, colors } from '@/components/ui';
+import { useTheme } from '@/components/theme';
+import { Backdrop, Icon, Rings, RoundButton, Txt } from '@/components/ui';
 import { RING_MS } from '@/lib/calls';
 import { load } from '@/lib/store';
 
 const close = () => (router.canGoBack() ? router.back() : router.replace('/patient'));
 
 export default function Incoming() {
+  const { c, font } = useTheme();
   const call = load('call');
 
   useEffect(() => {
@@ -22,25 +23,26 @@ export default function Incoming() {
 
   if (!call) return null;
   return (
-    <SafeAreaView style={styles.screen}>
-      <View style={styles.top}>
-        <Text style={styles.small}>📹 Video call</Text>
-        <Text style={styles.name} accessibilityRole="header">{call.callerName}</Text>
-        <Text style={styles.small}>is calling you</Text>
+    <Backdrop>
+      <View style={{ alignItems: 'center', gap: 6, paddingTop: 32 }}>
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+          <Icon name="video" color={c.accent} />
+          <Txt kind="heading" color={c.accent}>Video call</Txt>
+        </View>
+        <Txt kind="display" color={c.onHero} center>{call.callerName}</Txt>
+        <Txt color={c.onHeroMuted}>is calling you</Txt>
       </View>
-      <View style={styles.buttons}>
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+        <Rings size={300} ringing style={{ position: 'absolute' }} />
+        <View style={{ width: 120, height: 120, borderRadius: 60, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ fontSize: 52, color: c.onAccent, ...font(700) }}>{call.callerName.slice(0, 1).toUpperCase()}</Text>
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-around', paddingBottom: 12 }}>
+        <RoundButton label="Decline" icon="hangUp" color={c.decline} onPress={() => { RNCallKeep.rejectCall(call.callId); close(); }} />
         {/* answering pushes /video (calls.ts), so leave this screen first */}
-        <Button big label="📞  Answer" color={colors.green} onPress={() => { close(); RNCallKeep.answerIncomingCall(call.callId); }} />
-        <Button label="Decline" color={colors.red} onPress={() => { RNCallKeep.rejectCall(call.callId); close(); }} />
+        <RoundButton label="Answer" icon="answer" color={c.answer} onPress={() => { close(); RNCallKeep.answerIncomingCall(call.callId); }} />
       </View>
-    </SafeAreaView>
+    </Backdrop>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#0B1F3A', padding: 20, gap: 16, justifyContent: 'space-between' },
-  top: { alignItems: 'center', gap: 8, paddingTop: 48 },
-  small: { color: '#C9D6EA', fontSize: 24 },
-  name: { color: '#fff', fontSize: 48, fontWeight: '800', textAlign: 'center' },
-  buttons: { gap: 16 },
-});

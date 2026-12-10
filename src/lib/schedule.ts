@@ -88,6 +88,21 @@ export function nextDose<M extends Med>(meds: M[], now: number) {
     .sort((a, b) => a.doseAt - b.doseAt)[0];
 }
 
+/** Today's doses in order. 'past' = its window closed without an answer on this phone (it may have been answered on another one). */
+export function todayDoses<M extends Med>(meds: M[], log: DoseLog, now: number) {
+  return meds
+    .flatMap((med) => doseTimes(med, now, 0, 1).map((doseAt) => ({
+      med,
+      doseAt,
+      state: log[doseKey(med.id, doseAt)]?.status === 'taken' ? 'taken' as const
+        : doseAt > now ? 'later' as const
+        : now - doseAt < DUE_WINDOW_MIN * 60_000 ? 'due' as const : 'past' as const,
+    })))
+    // a medicine added or changed this afternoon was not skipped this morning
+    .filter(({ med, doseAt, state }) => state !== 'past' || !med.updated_at || doseAt >= Date.parse(med.updated_at))
+    .sort((a, b) => a.doseAt - b.doseAt);
+}
+
 /** A live call that can't connect plays a cached recording instead: the due medicine's, else the next one's, else any. */
 export function fallbackMed<M extends Med & { videoUri?: string }>(meds: M[], log: DoseLog, now: number): M | undefined {
   return [...dueDoses(meds, log, now).map((d) => d.med), nextDose(meds, now)?.med, ...meds].find((m) => m?.videoUri);

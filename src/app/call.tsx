@@ -3,15 +3,16 @@ import { router, useLocalSearchParams } from 'expo-router';
 import * as Speech from 'expo-speech';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { StyleSheet, View } from 'react-native';
 
-import { Button, colors } from '@/components/ui';
+import { useTheme } from '@/components/theme';
+import { Backdrop, Button, Icon, Rings, Txt } from '@/components/ui';
 import { stopRinging } from '@/lib/alarms';
 import { load } from '@/lib/store';
 import { recordDose } from '@/lib/sync';
 
 export default function Call() {
+  const { c } = useTheme();
   const { medId, doseAt, alarmId } = useLocalSearchParams<{ medId: string; doseAt: string; alarmId?: string }>();
   const med = load('meds').find((m) => m.id === medId);
   const [busy, setBusy] = useState(false);
@@ -39,35 +40,38 @@ export default function Call() {
 
   if (!med) {
     return (
-      <SafeAreaView style={styles.screen}>
-        <Text style={styles.name}>This medicine was removed.</Text>
-        <Button big label="Close" onPress={() => router.replace('/patient')} />
-      </SafeAreaView>
+      <Backdrop>
+        <View style={styles.center}><Txt kind="title" color={c.onHero} center>This medicine was removed.</Txt></View>
+        <Button size="lg" kind="glass" label="Close" onPress={() => router.replace('/patient')} />
+      </Backdrop>
     );
   }
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <Backdrop>
       <View style={styles.top}>
-        <Text style={styles.small}>Medicine time · {new Date(Number(doseAt)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Text>
-        <Text style={styles.name} accessibilityRole="header">{med.name}</Text>
-        <Text style={styles.dose}>{med.dose}</Text>
+        <Txt kind="heading" color={c.accent}>Medicine time · {new Date(Number(doseAt)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Txt>
+        <Txt kind="display" color={c.onHero} center>{med.name}</Txt>
+        <Txt kind="title" color={c.onHeroMuted} center>{med.dose}</Txt>
       </View>
-      {med.videoUri ? <VideoView player={video} style={styles.video} contentFit="contain" nativeControls /> : <View style={{ flex: 1 }} />}
-      <View style={styles.buttons}>
-        <Button big label="✅  I took it" color={colors.green} disabled={busy} onPress={() => decide('taken')} />
-        <Button label="⏰  Remind me in 10 min" color={colors.orange} disabled={busy} onPress={() => decide('snoozed')} />
+      {med.videoUri ? <VideoView player={video} style={styles.video} contentFit="contain" nativeControls /> : (
+        <View style={styles.center}>
+          <Rings size={300} ringing style={{ position: 'absolute' }} />
+          <View style={[styles.pill, { backgroundColor: c.accent }]}><Icon name="pill" size={52} color={c.onAccent} /></View>
+        </View>
+      )}
+      {/* the two answers stay large: a half-asleep patient must not miss them */}
+      <View style={{ gap: 12 }}>
+        <Button size="lg" label="I took it" icon="check" kind="accent" disabled={busy} onPress={() => decide('taken')} />
+        <Button size="lg" label="Remind me in 10 min" icon="snooze" kind="glass" disabled={busy} onPress={() => decide('snoozed')} />
       </View>
-    </SafeAreaView>
+    </Backdrop>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#0B1F3A', padding: 20, gap: 16 },
-  top: { alignItems: 'center', gap: 8, paddingTop: 24 },
-  small: { color: '#C9D6EA', fontSize: 22 },
-  name: { color: '#fff', fontSize: 44, fontWeight: '800', textAlign: 'center' },
-  dose: { color: '#fff', fontSize: 30, textAlign: 'center' },
-  video: { flex: 1, borderRadius: 16, backgroundColor: '#000' },
-  buttons: { gap: 16 },
+  top: { alignItems: 'center', gap: 6, paddingTop: 28 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  pill: { width: 112, height: 112, borderRadius: 56, alignItems: 'center', justifyContent: 'center', boxShadow: '0 12px 32px rgba(0, 0, 0, 0.3)' },
+  video: { flex: 1, borderRadius: 20, backgroundColor: '#000' },
 });

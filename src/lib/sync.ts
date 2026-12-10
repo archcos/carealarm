@@ -12,18 +12,6 @@ import { myId, supabase } from './supabase';
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-export async function signUp(role: 'patient' | 'caregiver', name: string) {
-  let id = await myId();
-  if (!id) {
-    const { data, error } = await supabase.auth.signInAnonymously();
-    if (error) throw error;
-    id = data.user!.id;
-  }
-  const { error } = await supabase.from('profiles').insert({ id, role, name });
-  if (error && error.code !== '23505') throw error; // 23505: profile already exists (retry after a crash)
-  save('role', role);
-}
-
 /** Patient confirms or snoozes a dose: saved locally first, uploaded when there is signal. */
 export async function recordDose(medId: string, doseAt: number, status: 'taken' | 'snoozed') {
   const now = Date.now();
@@ -40,7 +28,16 @@ export async function recordDose(medId: string, doseAt: number, status: 'taken' 
 let running: Promise<void> | null = null;
 export const syncPatient = () => (running ??= pullAndPush().catch(console.warn).finally(() => (running = null)));
 
-async function pullAndPush() {
+/** Runs `work` with no sync in flight, so one account's medicines are never saved into another's. */
+export async function withoutSync<T>(work: () => Promise<T>): Promise<T> {
+  while (running) await running;
+  const result = work();
+  running = result.then(() => {}, () => {}).finally(() => (running = null));
+  return result;
+}
+
+/** Call directly only inside withoutSync(); everything else uses syncPatient(). */
+export async function pullAndPush() {
   await syncAlarms(); // from cache first, in case the network part hangs on weak data
   const id = await myId();
   if (!id) return;
@@ -75,10 +72,12 @@ async function pullAndPush() {
     .eq('id', id);
 }
 
+export const mediaDir = () => new Directory(Paths.document, 'media');
+
 // shortcut: replaced recordings stay on disk; add cleanup if storage complaints show up
 async function cacheMedia(path?: string | null): Promise<string | undefined> {
   if (!path) return undefined;
-  const dir = new Directory(Paths.document, 'media');
+  const dir = mediaDir();
   dir.create({ idempotent: true, intermediates: true });
   const file = new File(dir, path.replaceAll('/', '_')); // storage paths are unique per upload
   if (file.exists) return file.uri;
@@ -98,24 +97,6 @@ export async function uploadMedia(patientId: string, uri: string, contentType: s
   const { error } = await supabase.storage.from('media').upload(path, await new File(uri).arrayBuffer(), { contentType });
   if (error) throw error;
   return path;
-}
-
-/** Deletes the account and everything on the server and this phone. */
-export async function deleteAccount() {
-  const id = (await myId())!;
-  if (load('role') === 'patient') {
-    const { data: files, error } = await supabase.storage.from('media').list(id);
-    if (error) throw error;
-    if (files.length) await supabase.storage.from('media').remove(files.map((f) => `${id}/${f.name}`));
-  }
-  const { error } = await supabase.rpc('delete_me');
-  if (error) throw error;
-  save('meds', []);
-  await syncAlarms(); // no meds left: cancels every ring
-  localStorage.clear();
-  const media = new Directory(Paths.document, 'media');
-  if (media.exists) media.delete();
-  await supabase.auth.signOut({ scope: 'local' });
 }
 
 /** Caregiver: register for "dose not confirmed" pushes. */

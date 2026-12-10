@@ -1,12 +1,15 @@
 import * as BackgroundTask from 'expo-background-task';
 import * as Notifications from 'expo-notifications';
 import { router, Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
 import * as TaskManager from 'expo-task-manager';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 
 import { answeredCall } from '@/lib/alarms';
 import { onNotificationAction, PUSH_TASK, registerCallPush, replayCallEvents } from '@/lib/calls';
+import { ThemeProvider, useTheme } from '@/components/theme';
 import { load } from '@/lib/store';
 import { syncPatient } from '@/lib/sync';
 
@@ -52,16 +55,37 @@ export default function RootLayout() {
       router.push({ pathname: '/caregiver/[patientId]', params: { patientId: String(data.patientId) } });
   }, [response]);
 
+  return <ThemeProvider><Screens /></ThemeProvider>;
+}
+
+function Screens() {
+  const { c, dark, font } = useTheme();
+  useEffect(() => { SystemUI.setBackgroundColorAsync(c.bg).catch(console.warn); }, [c.bg]); // no flash between screens
+
   return (
-    <Stack screenOptions={{ headerTitleStyle: { fontSize: 22 }, headerBackButtonDisplayMode: 'minimal' }}>
+    <>
+    <StatusBar style={dark ? 'light' : 'dark'} />
+    <Stack screenOptions={{
+      headerTitleStyle: { fontSize: 16, color: c.text, ...font(600) },
+      headerStyle: { backgroundColor: c.bg },
+      headerShadowVisible: false,
+      headerTintColor: c.primary,
+      contentStyle: { backgroundColor: c.bg },
+      headerBackButtonDisplayMode: 'minimal',
+    }}>
       <Stack.Screen name="index" options={{ headerShown: false }} />
-      <Stack.Screen name="patient" options={{ title: 'CareAlarm' }} />
+      <Stack.Screen name="patient" options={{ headerShown: false, title: 'CareAlarm' }} />
+      <Stack.Screen name="login" options={{ title: '' }} />
+      <Stack.Screen name="setup" options={{ headerShown: false }} />
+      <Stack.Screen name="account" options={{ title: 'Settings' }} />
+      <Stack.Screen name="appearance" options={{ title: 'Appearance' }} />
       <Stack.Screen name="call" options={{ headerShown: false, gestureEnabled: false, presentation: 'fullScreenModal' }} />
       <Stack.Screen name="incoming" options={{ headerShown: false, gestureEnabled: false, presentation: 'fullScreenModal' }} />
       <Stack.Screen name="video" options={{ headerShown: false, gestureEnabled: false, presentation: 'fullScreenModal' }} />
-      <Stack.Screen name="caregiver/index" options={{ title: 'My patients' }} />
+      <Stack.Screen name="caregiver/index" options={{ headerShown: false, title: 'My patients' }} />
       <Stack.Screen name="caregiver/[patientId]" options={{ title: 'Medicines' }} />
       <Stack.Screen name="caregiver/med" options={{ title: 'Medicine' }} />
     </Stack>
+    </>
   );
 }

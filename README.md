@@ -11,7 +11,7 @@ Medication reminders that ring the patient like a phone call. Built with Expo SD
 Native modules are required, so **Expo Go will not work**. Use a development build.
 
 1. Create a free [Supabase](https://supabase.com) project. In the dashboard:
-   - turn on **Authentication → Anonymous sign-ins**
+   - set up account emails (see [Accounts and login](#accounts-and-login))
    - turn on the **pg_cron** and **pg_net** extensions
    - paste [supabase/schema.sql](supabase/schema.sql) into the SQL editor and run it
 2. Copy `.env.example` to `.env.local` and fill in your project URL and publishable key.
@@ -24,6 +24,28 @@ Native modules are required, so **Expo Go will not work**. Use a development bui
    Alternatively, use `eas build --profile development`. iOS builds need a Mac or EAS. AlarmKit cannot ring in the iOS Simulator.
 
 Tests: `npm test` checks the scheduling logic. `npm run test:db` runs the schema, row-level security, rate limit and missed-dose alert job against an in-memory Postgres.
+
+## Appearance
+
+The first time the app opens it asks about color vision and text size ([src/app/setup.tsx](src/app/setup.tsx)). Both can be changed later in **Settings → Appearance**, along with the theme, dark mode and corners. All colors live in [src/lib/look.ts](src/lib/look.ts); `npm test` checks that every theme is readable and that each color-blind palette can be told apart.
+
+## Accounts and login
+
+People create an account with an email and password, and can log in again on any phone. The **account button** (top right) switches between accounts saved on the phone with one tap, logs out, or deletes the account. Only the open account rings on the phone.
+
+Accounts made before logins existed (anonymous) see **Save my account**, which adds an email and password to the same account.
+
+Supabase sends the emails, so set this up in its dashboard under **Authentication**:
+
+1. **Quick start, for testing:** Sign In / Providers → Email → turn **Confirm email** off. Creating an account then needs no email at all.
+2. **Before launch:** add your own SMTP server under Emails. Supabase's built-in sender is limited to 2 emails per hour. Then turn **Confirm email** back on.
+3. In the email templates *Confirm sign up*, *Change email address* and *Reset password*, replace the body with [supabase/email.html](supabase/email.html), which shows a code. New Supabase projects on the free plan must do step 2 first to unlock these. **Forgot password does not work without it.**
+
+| Piece | Where |
+| --- | --- |
+| Sign up, log in, switch, log out, delete | [src/lib/accounts.ts](src/lib/accounts.ts) |
+| Keeping each account's data apart on one phone | [src/lib/park.ts](src/lib/park.ts) (pure, tested) |
+| Forms | [src/app/login.tsx](src/app/login.tsx), [src/app/account.tsx](src/app/account.tsx) |
 
 ## How it works
 
@@ -55,7 +77,7 @@ Ringing uses [`react-native-alarm-scheduler`](https://github.com/prashantrajm/re
 2. **Exact alarms.** The app uses `SCHEDULE_EXACT_ALARM`, which the user grants in Settings. It does **not** use `USE_EXACT_ALARM`, which Play restricts to alarm-clock and calendar apps. On Android 14+ it is denied by default for new installs, so the patient screen shows **Allow alarms** until it is granted. Set the phone up together with the patient.
 3. **Foreground service type `specialUse` (subtype `alarm`).** The alarm library declares it. Play Console asks for a justification and a short video. A suitable justification: "plays the medicine alarm and keeps the ringing screen alive until the patient answers."
 4. **Battery optimization.** The app does not request `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, which Play restricts. It opens the system battery list instead. This matters in the Philippines: Oppo, Vivo, Xiaomi, Realme and Transsion phones kill background apps aggressively. Also turn on "Autostart" for CareAlarm during setup ([dontkillmyapp.com](https://dontkillmyapp.com) has per-brand steps).
-5. **Health apps declaration and Data safety.** Medicine names and dose history are health data. Fill in the *Health apps* declaration and the Data safety form, and publish a privacy policy. In-app account deletion is built in (**Delete my account**). Play also asks for a web URL for deletion requests.
+5. **Health apps declaration and Data safety.** Medicine names and dose history are health data. Fill in the *Health apps* declaration and the Data safety form, and publish a privacy policy. In-app account deletion is built in (**Account → Delete my account**). Play also asks for a web URL for deletion requests.
 6. **No fake phone UI.** The medicine ring screen is clearly CareAlarm and does not use the system dialer or `ConnectionService`. Only real caregiver video calls use a *self-managed* `ConnectionService` (see [Phase 2](#phase-2-live-video-calls)). The app requests no phone or call-log permissions.
 
 ### Apple App Store
@@ -144,7 +166,7 @@ If you already ran an older `schema.sql`, add the new pieces by hand: the `voip_
 
 ## Known limits
 
-- First setup needs internet once (anonymous sign-in). After that the patient's phone works offline.
+- Logging in and switching accounts need internet. After that the patient's phone works offline.
 - Medicine changes reach the patient's phone when it next syncs: on app open, after each answered call, or through the background task (Android about every 15 min; iOS whenever the OS decides). Changes made while the patient's phone is offline can't produce missed-dose alerts until it syncs. The caregiver screen shows "Phone last online" for this reason.
 - Times are the patient's local wall-clock time. Doses already planned keep their original instant if the patient travels across time zones.
 - On iOS < 26, at most 60 rings are queued (the iOS limit is 64). They are topped up on each sync.

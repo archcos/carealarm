@@ -1,6 +1,5 @@
 -- CareAlarm backend. Paste into Supabase SQL editor (free tier) once.
--- Prereqs (Dashboard): Authentication > Sign In / Providers > enable "Anonymous sign-ins";
--- Database > Extensions > enable pg_cron and pg_net.
+-- Prereqs (Dashboard): account emails (README, "Accounts and login"); Database > Extensions > enable pg_cron and pg_net.
 
 -- 8 chars from a 31-letter alphabet (~8.5e11 codes) + rate limit in link_patient makes guessing impractical
 create function public.gen_invite_code() returns text language sql volatile as $$
