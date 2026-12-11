@@ -7,7 +7,7 @@ import { SaveAccount } from '@/components/save-account';
 import { useTheme } from '@/components/theme';
 import { Avatar, Button, Field, Group, Hero, Icon, Notice, Row, Screen, Section, Txt } from '@/components/ui';
 import { myId, supabase } from '@/lib/supabase';
-import { registerPush } from '@/lib/sync';
+import { registerPush, sync } from '@/lib/sync';
 
 type Patient = { id: string; name: string; last_seen: string | null };
 
@@ -16,8 +16,10 @@ export default function Caregiver() {
   const [patients, setPatients] = useState<Patient[]>();
   const [code, setCode] = useState('');
   const [alerts, setAlerts] = useState<'on' | 'off' | 'failed'>('on');
+  const [checking, setChecking] = useState(false);
 
   const load = useCallback(async () => {
+    sync();
     const id = await myId();
     if (!id) return;
     const { data } = await supabase
@@ -36,6 +38,7 @@ export default function Caregiver() {
     } catch (e) {
       console.warn('registerPush', e);
       setAlerts('failed');
+      return e as Error;
     }
   }, []);
   useEffect(() => {
@@ -45,9 +48,13 @@ export default function Caregiver() {
     return () => sub.remove();
   }, [checkAlerts]);
 
-  // once denied, iOS/Android won't prompt again: send them to Settings
   async function allow() {
-    if (await checkAlerts(true) === false) await Linking.openSettings();
+    setChecking(true);
+    const result = await checkAlerts(true);
+    setChecking(false);
+    // once denied, iOS/Android won't prompt again: send them to Settings
+    if (result === false) await Linking.openSettings();
+    else if (result !== true) Alert.alert('Alerts are still not working', `Check your internet, and turn off any VPN, ad blocker or Private DNS on this phone. Then try again.\n\nDetails: ${result.message}`);
   }
 
   async function link() {
@@ -69,7 +76,7 @@ export default function Caregiver() {
         <Notice text="Notifications are off. We can't tell you when it's medicine time." button="Allow notifications" onPress={allow} />
       )}
       {alerts === 'failed' && (
-        <Notice text="We could not check your alerts. You may miss some." button="Try again" onPress={allow} />
+        <Notice text="We could not check your alerts. You may miss some." button={checking ? 'Checking…' : 'Try again'} onPress={allow} />
       )}
       <Hero>
         <Icon name="heart" size={26} color={c.accent} />

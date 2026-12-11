@@ -1,4 +1,4 @@
-// Arms the "incoming call" rings on this phone. All local: no network needed once meds are cached.
+// Arms the "incoming call" rings on this phone, and a caregiver's own medicine-time reminders. All local: no network needed once meds are cached.
 // Android + iOS 26+: real alarms (react-native-alarm-scheduler: AlarmManager.setAlarmClock + full-screen
 // ring screen / AlarmKit). iOS < 26 has no lock-screen takeover API, so it falls back to time-sensitive
 // local notifications.
@@ -7,10 +7,11 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import AlarmScheduler from 'react-native-alarm-scheduler';
 
-import { doseKey, DUE_WINDOW_MIN, planRings, type Ring } from './schedule';
+import { DAYS_AHEAD, doseKey, DUE_WINDOW_MIN, planRings, type Ring } from './schedule';
 import { load, save, type AlarmRef, type LocalMed } from './store';
 
 const DAY = 86_400_000;
+const what = (med: LocalMed) => (med.patientName ? `${med.patientName}'s ${med.name}` : med.name);
 const ringKey = (r: AlarmRef) => `${doseKey(r.medId, r.doseAt)}@${r.at}`;
 
 let queue: Promise<void> = Promise.resolve();
@@ -20,10 +21,13 @@ export const syncAlarms = () => (queue = queue.then(armRings).catch((e) => conso
 async function armRings() {
   const meds = load('meds');
   const now = Date.now();
-  const wanted = new Map(planRings(meds, load('log'), now).map((r) => [r.key, r]));
+  const caregiver = load('role') === 'caregiver';
+  const alarm = !caregiver || load('reminder') === 'alarm';
+  const rings = alarm ? planRings(meds, load('log'), now, DAYS_AHEAD, !caregiver) : []; // the server sends a caregiver's notifications
+  const wanted = new Map(rings.map((r) => [r.key, r]));
   const perm = await AlarmScheduler.getPermissionsAsync();
   // iOS < 26, or AlarmKit denied: notifications are the only way left to reach the patient
-  if (Platform.OS === 'ios' && !perm.canScheduleExactAlarms) return armNotifications(meds, wanted);
+  if (Platform.OS === 'ios' && !perm.canScheduleExactAlarms) return armNotifications(meds, caregiver ? new Map() : wanted);
   await Notifications.cancelAllScheduledNotificationsAsync(); // drop fallback rings once real alarms are allowed
 
   // keep refs of fired alarms for a day so a late "Answer" still resolves to its dose
@@ -44,15 +48,15 @@ async function armRings() {
       hour: when.getHours(),
       minute: when.getMinutes(),
       timestamp: r.at,
-      title: `Medicine: ${med.name}`,
+      title: `Medicine: ${what(med)}`,
       ios: {
-        alertTitle: `Time for ${med.name}`,
+        alertTitle: `Time for ${what(med)}`,
         alertActionMode: 'openAppOnly', // the only big button is "Answer"
-        secondaryButtonTitle: 'Answer',
+        secondaryButtonTitle: caregiver ? 'Open' : 'Answer',
         secondaryButtonBehavior: 'openApp',
         stopIntentBehavior: 'recordOnly', // a stop is not a confirmation: the retry ring stays armed
       },
-      android: { alertBody: med.dose || 'Tap Answer', maxRingDurationSeconds: 60 }, // rings like a call, then "missed"
+      android: { alertBody: med.dose || (caregiver ? 'Tap Open' : 'Tap Answer'), maxRingDurationSeconds: 60 }, // rings like a call, then "missed"
     });
     index[id] = { medId: r.medId, doseAt: r.doseAt, at: r.at };
   }
@@ -80,7 +84,7 @@ async function armNotifications(meds: LocalMed[], wanted: Map<string, Ring>) {
   }
 }
 
-/** The ring the patient just answered (or that is ringing now), if it still needs a decision. */
+/** The ring this person just answered (or that is ringing now), if it still needs a decision. */
 export async function answeredCall(): Promise<{ medId: string; doseAt: number; alarmId: string } | null> {
   const handoff = await AlarmScheduler.getPendingNativeAlarmHandoffAsync();
   const ctx = handoff ? null : await AlarmScheduler.getCurrentAlarmContextAsync();
@@ -93,7 +97,7 @@ export async function answeredCall(): Promise<{ medId: string; doseAt: number; a
   return { medId: ref.medId, doseAt: ref.doseAt, alarmId };
 }
 
-/** Stops the ringing once the patient is on the call screen. */
+/** Stops the ringing once the app is on the right screen. */
 export async function stopRinging(alarmId: string) {
   await AlarmScheduler.completeNativeAlarmAsync(alarmId).catch(() => {});
 }

@@ -83,8 +83,8 @@ function doseTimes(med: Med, now: number, from: number, to: number, max = Infini
   return out.flat();
 }
 
-/** Every future ring the device should have armed: first ring, then a retry (or the snooze ring). */
-export function planRings(meds: Med[], log: DoseLog, now: number, days = DAYS_AHEAD): Ring[] {
+/** Every future ring the device should have armed: first ring, then, with `retry`, a retry (or the snooze ring). */
+export function planRings(meds: Med[], log: DoseLog, now: number, days = DAYS_AHEAD, retry = true): Ring[] {
   const rings: Ring[] = [];
   for (const med of meds)
     // day -1 so a 23:55 dose still gets its 00:07 retry. Counts ringing days, not calendar days: a weekly
@@ -93,7 +93,7 @@ export function planRings(meds: Med[], log: DoseLog, now: number, days = DAYS_AH
       const entry = log[doseKey(med.id, doseAt)];
       if (entry?.status === 'taken') continue;
       const second = entry?.snoozeUntil ?? doseAt + RETRY_MIN * 60_000;
-      for (const at of [doseAt, second])
+      for (const at of retry ? [doseAt, second] : [doseAt])
         if (at > now) rings.push({ key: `${doseKey(med.id, doseAt)}@${at}`, medId: med.id, doseAt, at });
     }
   return rings.sort((a, b) => a.at - b.at);

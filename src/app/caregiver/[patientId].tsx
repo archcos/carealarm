@@ -10,6 +10,7 @@ import { useTheme } from '@/components/theme';
 import { Button, Group, IconTile, Row, Screen, Section, Segmented, Txt, type IconName } from '@/components/ui';
 import { formatTaken, type Med } from '@/lib/schedule';
 import { supabase } from '@/lib/supabase';
+import { sync } from '@/lib/sync';
 
 const TABS = { meds: 'Medicines', calendar: 'Calendar', history: 'History' };
 
@@ -23,6 +24,7 @@ export default function PatientMeds() {
   const [doses, setDoses] = useState<Dose[]>();
 
   useFocusEffect(useCallback(() => {
+    sync(); // back from changing a medicine: move this phone's reminders too
     supabase.from('medications').select('*').eq('patient_id', patientId).order('name').then(({ data }) => data && setMeds(data));
     supabase
       .from('doses')
@@ -38,6 +40,7 @@ export default function PatientMeds() {
     const skip_dates = [...(med.skip_dates ?? []).filter((d) => d !== day), ...(on ? [day] : [])];
     const { error } = await supabase.from('medications').update({ skip_dates }).eq('id', med.id);
     if (error) return Alert.alert('Not saved', 'Check your internet and try again.');
+    sync();
     setMeds((all) => all?.map((m) => (m.id === med.id ? { ...m, skip_dates } : m)));
   }
 

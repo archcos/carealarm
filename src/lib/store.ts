@@ -4,7 +4,8 @@ import 'expo-sqlite/localStorage/install';
 import { DEFAULT_LOOK, type Look } from './look';
 import type { DoseLog, Med } from './schedule';
 
-export type LocalMed = Med & { audioUri?: string; videoUri?: string };
+export type LocalMed = Med & { audioUri?: string; videoUri?: string; patient_id?: string; patientName?: string /* caregiver only */ };
+export type Reminder = 'notification' | 'alarm';
 export type OutboxRow = { medication_id: string; scheduled_at: string; status: 'taken' | 'snoozed'; acted_at: string };
 export type AlarmRef = { medId: string; doseAt: number; at: number };
 export type Role = 'patient' | 'caregiver';
@@ -20,6 +21,7 @@ type AccountData = {
   outbox: OutboxRow[];
   alarms: Record<string, AlarmRef>; // native alarm id -> the ring it represents
   lateTaking: LateTaking; // what the caregiver allows; kept here so it works offline
+  reminder: Reminder; // how a caregiver's phone says it is medicine time
   call: IncomingCall | null; // the video call ringing right now (patient)
 };
 type Shape = AccountData & {
@@ -28,7 +30,7 @@ type Shape = AccountData & {
   look: Look; // colors, text size and shape, for everyone on this phone
   accounts: Account[]; // accounts that can be reopened on this phone without a password
 };
-const accountDefaults: AccountData = { role: null, meds: [], log: {}, outbox: [], alarms: {}, lateTaking: 'now', call: null };
+const accountDefaults: AccountData = { role: null, meds: [], log: {}, outbox: [], alarms: {}, lateTaking: 'now', reminder: 'notification', call: null };
 const defaults: Shape = { ...accountDefaults, me: null, setupDone: false, look: DEFAULT_LOOK, accounts: [] };
 
 export const ACCOUNT_KEYS = Object.keys(accountDefaults);

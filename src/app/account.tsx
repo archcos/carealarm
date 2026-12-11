@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { Alert, View } from 'react-native';
 
 import { AccountList, roleName } from '@/components/account-list';
+import { ReminderChoice } from '@/components/reminder-choice';
 import { SaveAccount } from '@/components/save-account';
 import { useTheme } from '@/components/theme';
 import { Group, Hero, IconTile, Row, Screen, Section, Txt } from '@/components/ui';
@@ -87,6 +88,8 @@ export default function AccountScreen() {
         <Row left={<IconTile name="palette" />} title="Appearance" subtitle={`Colors, color vision and text size`} onPress={() => router.push('/appearance')} />
         <Row left={<IconTile name="add" />} title="Add another account" subtitle="Switch people with one tap" onPress={addAccount} />
       </Group>
+
+      {role === 'caregiver' && <ReminderChoice />}
 
       {others.length > 0 && (
         <>

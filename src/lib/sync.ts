@@ -22,16 +22,16 @@ export async function recordDose(medId: string, doseAt: number, status: 'taken' 
   save('log', log);
   save('outbox', [...load('outbox'), { medication_id: medId, scheduled_at: iso(doseAt), status, acted_at: iso(at) }]);
   await syncAlarms(); // cancels the retry ring, or arms the snooze ring
-  syncPatient();
+  sync();
 }
 
 let running: Promise<void> | null = null;
-export const syncPatient = () => (running ??= pullAndPush().catch(console.warn).finally(() => (running = null)));
+export const sync = () => (running ??= pullAndPush().catch(console.warn).finally(() => (running = null)));
 
 export const SYNC_TASK = 'medicall-sync';
 // Re-plans the rolling ring window and pulls caregiver changes even if the patient never opens the app.
 TaskManager.defineTask(SYNC_TASK, async () => {
-  if (load('role') === 'patient') await syncPatient();
+  if (load('role')) await sync();
   return BackgroundTask.BackgroundTaskResult.Success;
 });
 
@@ -43,11 +43,12 @@ export async function withoutSync<T>(work: () => Promise<T>): Promise<T> {
   return result;
 }
 
-/** Call directly only inside withoutSync(); everything else uses syncPatient(). */
+/** Call directly only inside withoutSync(); everything else uses sync(). */
 export async function pullAndPush() {
   await syncAlarms(); // from cache first, in case the network part hangs on weak data
   const id = await myId();
   if (!id) return;
+  if (load('role') === 'caregiver') return pullForCaregiver();
   const { data: meds, error } = await supabase.from('medications').select('*').eq('patient_id', id).order('name');
   if (error) return; // offline: keep the cached schedule
 
@@ -92,6 +93,15 @@ export async function pullAndPush() {
     .from('profiles')
     .update({ last_seen: iso(Date.now()), tz: Intl.DateTimeFormat().resolvedOptions().timeZone })
     .eq('id', id);
+}
+
+/** Caregiver: their patients' medicines, for this phone's own medicine-time reminders. */
+// shortcut: rings at this phone's clock time; use the patient's profiles.tz if caregivers live in another time zone
+async function pullForCaregiver() {
+  const { data, error } = await supabase.from('medications').select('*, profiles!medications_patient_id_fkey(name)').order('name');
+  if (error) return; // offline: keep the cached schedule
+  save('meds', data.map(({ profiles, ...med }) => ({ ...med, patientName: profiles?.name || 'your patient' })));
+  await syncAlarms();
 }
 
 export const mediaDir = () => new Directory(Paths.document, 'media');

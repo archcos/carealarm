@@ -14,6 +14,10 @@ test('planRings arms first ring + retry for each future dose', () => {
   );
 });
 
+test('without retry each dose rings once (caregiver alarm)', () => {
+  assert.deepEqual(planRings([med], {}, at(7), 1, false).map((r) => r.at), [at(8), at(20)]);
+});
+
 test('a taken dose loses both rings; snooze replaces the retry', () => {
   const log = {
     [doseKey('m1', at(8))]: { status: 'taken' as const, at: at(8, 1) },

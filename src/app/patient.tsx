@@ -17,7 +17,7 @@ import { registerCallPush } from '@/lib/calls';
 import { DUE_WINDOW_MIN, dueDoses, formatDay, formatMoment, nextDose, toDay, todayDoses, type Med } from '@/lib/schedule';
 import { load, save } from '@/lib/store';
 import { myId, supabase } from '@/lib/supabase';
-import { syncPatient } from '@/lib/sync';
+import { sync } from '@/lib/sync';
 
 const TABS = { today: 'Today', calendar: 'Calendar', meds: 'Medicines' };
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -52,7 +52,7 @@ export default function Patient() {
     setMe({ ...p, caregivers: (links ?? []).map((l: any) => l.profiles?.name) });
   }, []);
 
-  useFocusEffect(useCallback(() => { syncPatient()?.then(refresh); refresh(); }, [refresh]));
+  useFocusEffect(useCallback(() => { sync()?.then(refresh); refresh(); }, [refresh]));
   useEffect(() => {
     registerCallPush(); // just logged in: caregivers can call right away
     const t = setInterval(refresh, 30_000); // also notices the caregiver locking or unlocking

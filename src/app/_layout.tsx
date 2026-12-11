@@ -6,11 +6,11 @@ import * as SystemUI from 'expo-system-ui';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 
-import { answeredCall } from '@/lib/alarms';
+import { answeredCall, stopRinging } from '@/lib/alarms';
 import { onNotificationAction, PUSH_TASK, registerCallPush, replayCallEvents } from '@/lib/calls';
 import { ThemeProvider, useTheme } from '@/components/theme';
 import { load } from '@/lib/store';
-import { SYNC_TASK, syncPatient } from '@/lib/sync';
+import { sync, SYNC_TASK } from '@/lib/sync';
 
 Notifications.setNotificationHandler({
   // a ringing video call already has its own full screen (/incoming) while the app is open
@@ -18,11 +18,17 @@ Notifications.setNotificationHandler({
 });
 
 async function onOpen() {
-  if (load('role') !== 'patient') return;
-  syncPatient();
-  registerCallPush();
+  const role = load('role');
+  if (!role) return;
+  sync();
+  if (role === 'patient') registerCallPush();
   const call = await answeredCall();
-  if (call) router.push({ pathname: '/call', params: { medId: call.medId, doseAt: String(call.doseAt), alarmId: call.alarmId } });
+  if (!call) return;
+  if (role === 'caregiver') {
+    stopRinging(call.alarmId);
+    const med = load('meds').find((m) => m.id === call.medId);
+    if (med?.patient_id) router.push({ pathname: '/caregiver/[patientId]', params: { patientId: med.patient_id, name: med.patientName } });
+  } else router.push({ pathname: '/call', params: { medId: call.medId, doseAt: String(call.doseAt), alarmId: call.alarmId } });
 }
 
 export default function RootLayout() {
