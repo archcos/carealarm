@@ -1,17 +1,23 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { View } from 'react-native';
+import { Alert, View } from 'react-native';
 
+import { Calendar } from '@/components/calendar';
+import { EditAccess } from '@/components/edit-access';
+import { MedList } from '@/components/med-list';
 import { useTheme } from '@/components/theme';
-import { Button, Card, Group, Icon, IconTile, Row, Screen, Section, Txt, type IconName } from '@/components/ui';
-import { formatTime, type Med } from '@/lib/schedule';
+import { Button, Group, IconTile, Row, Screen, Segmented, Txt, type IconName } from '@/components/ui';
+import { formatTaken, type Med } from '@/lib/schedule';
 import { supabase } from '@/lib/supabase';
 
-type Dose = { scheduled_at: string; status: 'taken' | 'missed' | 'snoozed' | 'pending'; acted_at: string | null; medications: { name: string; dose: string } };
+const TABS = { meds: 'Medicines', calendar: 'Calendar', history: 'History' };
+
+type Dose = { medication_id: string; scheduled_at: string; status: 'taken' | 'missed' | 'snoozed' | 'pending'; acted_at: string | null; medications: { name: string; dose: string } };
 
 export default function PatientMeds() {
   const { c } = useTheme();
   const { patientId, name } = useLocalSearchParams<{ patientId: string; name?: string }>();
+  const [tab, setTab] = useState<keyof typeof TABS>('meds');
   const [meds, setMeds] = useState<Med[]>();
   const [doses, setDoses] = useState<Dose[]>();
 
@@ -19,13 +25,23 @@ export default function PatientMeds() {
     supabase.from('medications').select('*').eq('patient_id', patientId).order('name').then(({ data }) => data && setMeds(data));
     supabase
       .from('doses')
-      .select('scheduled_at, status, acted_at, medications(name, dose)')
+      .select('medication_id, scheduled_at, status, acted_at, medications(name, dose)')
       .eq('patient_id', patientId)
       .lte('scheduled_at', new Date().toISOString())
       .gte('scheduled_at', new Date(Date.now() - 7 * 86_400_000).toISOString())
       .order('scheduled_at', { ascending: false })
       .then(({ data }) => data && setDoses(data as any));
   }, [patientId]));
+
+  async function skip(med: Med, day: string, on: boolean) {
+    const skip_dates = [...(med.skip_dates ?? []).filter((d) => d !== day), ...(on ? [day] : [])];
+    const { error } = await supabase.from('medications').update({ skip_dates }).eq('id', med.id);
+    if (error) return Alert.alert('Not saved', 'Check your internet and try again.');
+    setMeds((all) => all?.map((m) => (m.id === med.id ? { ...m, skip_dates } : m)));
+  }
+
+  const markTaken = (medId: string, doseAt: number, { name, dose }: { name: string; dose: string }) =>
+    router.push({ pathname: '/took', params: { medId, doseAt: String(doseAt), title: `${name} ${dose}`.trim() } });
 
   const badge: Record<Dose['status'], [IconName, string, string]> = {
     taken: ['check', 'Taken', c.good],
@@ -35,7 +51,7 @@ export default function PatientMeds() {
   };
   const when = (d: Dose) => {
     const at = new Date(d.scheduled_at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    const taken = d.status === 'taken' && d.acted_at ? ` at ${new Date(d.acted_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '';
+    const taken = d.status === 'taken' && d.acted_at ? ` at ${formatTaken(d.acted_at, d.scheduled_at)}` : '';
     return `${at} · ${badge[d.status][1]}${taken}`;
   };
 
@@ -47,60 +63,28 @@ export default function PatientMeds() {
         <Button label="Add medicine" icon="add" kind="soft" style={{ flex: 1 }} onPress={() => router.push({ pathname: '/caregiver/med', params: { patientId } })} />
       </View>
 
-      {doses && <Week doses={doses} />}
+      <Segmented options={TABS} value={tab} onChange={setTab} />
 
-      <Section>Medicines</Section>
-      {!!meds?.length && (
-        <Group>
-          {meds.map((m) => (
-            <Row key={m.id} left={<IconTile name={m.video_path ? 'video' : m.audio_path ? 'mic' : 'pill'} />} title={`${m.name} ${m.dose}`.trim()}
-              subtitle={`${m.times.map(formatTime).join(' · ')}\n${m.video_path ? 'Video reminder' : m.audio_path ? 'Voice reminder' : 'Spoken reminder'}`}
-              onPress={() => router.push({ pathname: '/caregiver/med', params: { patientId, medId: m.id } })} />
-          ))}
-        </Group>
+      {tab === 'calendar' && meds && <Calendar patientId={patientId} meds={meds} onSkip={skip} onTake={(med, doseAt) => () => markTaken(med.id, doseAt, med)} />}
+
+      {tab === 'meds' && (
+        <>
+          {!!meds?.length && <MedList meds={meds} onOpen={(m) => router.push({ pathname: '/caregiver/med', params: { patientId, medId: m.id } })} />}
+          {meds?.length === 0 && <Txt muted style={{ marginLeft: 4 }}>No medicines yet. Add the first one.</Txt>}
+          <EditAccess patientId={patientId} />
+        </>
       )}
-      {meds?.length === 0 && <Txt muted style={{ marginLeft: 4 }}>No medicines yet. Add the first one.</Txt>}
 
-      <Section>History</Section>
-      {doses?.length === 0 && <Txt muted style={{ marginLeft: 4 }}>No doses yet.</Txt>}
-      {!!doses?.length && (
+      {tab === 'history' && doses?.length === 0 && <Txt muted style={{ marginLeft: 4 }}>No doses in the last 7 days.</Txt>}
+      {tab === 'history' && !!doses?.length && (
         <Group>
           {doses.map((d) => (
             <Row key={d.scheduled_at + d.medications.name} left={<IconTile name={badge[d.status][0]} color={badge[d.status][2]} />}
-              title={d.medications.name} subtitle={when(d)} />
+              title={d.medications.name} subtitle={d.status === 'taken' ? when(d) : `${when(d)}\nTap to mark as taken`}
+              onPress={d.status === 'taken' ? undefined : () => markTaken(d.medication_id, Date.parse(d.scheduled_at), d.medications)} />
           ))}
         </Group>
       )}
     </Screen>
-  );
-}
-
-/** Seven days at a glance: was everything taken, missed, or still open? */
-function Week({ doses }: { doses: Dose[] }) {
-  const { c } = useTheme();
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() - 6 + i);
-    const statuses = doses.filter((x) => new Date(x.scheduled_at).toDateString() === d.toDateString()).map((x) => x.status);
-    const result: [IconName, string, string] | null = !statuses.length ? null
-      : statuses.includes('missed') ? ['cross', c.bad, `${statuses.filter((s) => s === 'missed').length} missed`]
-      : statuses.every((s) => s === 'taken') ? ['check', c.good, 'all taken']
-      : ['clock', c.warn, 'waiting'];
-    return { key: d.toDateString(), letter: d.toLocaleDateString([], { weekday: 'short' }), result, isToday: i === 6 };
-  });
-  return (
-    <Card>
-      <Txt kind="label" muted>Last 7 days</Txt>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        {days.map(({ key, letter, result, isToday }) => (
-          <View key={key} accessible accessibilityLabel={`${letter}: ${result?.[2] ?? 'no doses'}`} style={{ alignItems: 'center', gap: 6 }}>
-            <View style={{ width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center', backgroundColor: result ? result[1] : c.tint, borderWidth: isToday && !result ? 2 : 0, borderColor: c.primary }}>
-              {result && <Icon name={result[0]} size={18} color={c.onStatus} />}
-            </View>
-            <Txt kind="label" muted={!isToday} style={{ fontSize: 11 }}>{letter}</Txt>
-          </View>
-        ))}
-      </View>
-    </Card>
   );
 }

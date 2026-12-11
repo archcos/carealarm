@@ -1,0 +1,119 @@
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Alert, Pressable, View } from 'react-native';
+
+import { useTheme } from '@/components/theme';
+import { Button, Card, Group, Icon, IconTile, Row, Txt, type IconName } from '@/components/ui';
+import { dayDoses, dayState, formatDay, formatTaken, toDay, weekdayName, type DayState, type DoseLog, type DoseRow, type Med } from '@/lib/schedule';
+import { supabase } from '@/lib/supabase';
+
+const clock = (at: number | string) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+/** A month of medicine: taken, missed, not yet or skipped. Tap a day for its doses. `onSkip` (caregiver) lets a coming day be skipped. `onTake` gives what tapping an unconfirmed dose does, if anything. */
+export function Calendar({ patientId, meds, log = {}, onSkip, onTake }: {
+  patientId: string; meds: Med[]; log?: DoseLog; onSkip?: (med: Med, day: string, skip: boolean) => void;
+  onTake?: (med: Med, doseAt: number) => (() => void) | undefined;
+}) {
+  const { c, r } = useTheme();
+  const [now, setNow] = useState(() => Date.now());
+  const today = toDay(new Date(now));
+  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [picked, setPicked] = useState(today);
+  const [rows, setRows] = useState<Map<string, DoseRow[]>>(new Map());
+
+  useFocusEffect(useCallback(() => {
+    let current = true;
+    setNow(Date.now());
+    supabase.from('doses').select('medication_id, scheduled_at, status, acted_at').eq('patient_id', patientId)
+      .gte('scheduled_at', month.toISOString())
+      .lt('scheduled_at', new Date(month.getFullYear(), month.getMonth() + 1, 1).toISOString())
+      .then(({ data }) => {
+        if (!current || !data) return; // offline: keep what is shown
+        const byDay = new Map<string, DoseRow[]>();
+        for (const row of data as DoseRow[]) {
+          const day = toDay(new Date(row.scheduled_at));
+          byDay.set(day, [...(byDay.get(day) ?? []), row]);
+        }
+        setRows(byDay);
+      });
+    return () => { current = false; };
+  }, [patientId, month]));
+
+  const look: Record<DayState, [IconName, string, string]> = {
+    taken: ['check', 'Taken', c.good],
+    missed: ['cross', 'Missed', c.bad],
+    waiting: ['alarm', 'Waiting', c.warn],
+    later: ['clock', 'Not yet', c.muted],
+    skipped: ['skip', 'Skipped', c.muted],
+  };
+  const dosesOn = (date: Date) => dayDoses(meds, rows.get(toDay(date)) ?? [], log, date, now);
+  const days = Array.from({ length: new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate() }, (_, i) => new Date(month.getFullYear(), month.getMonth(), i + 1));
+  const pickedDate = days.find((d) => toDay(d) === picked);
+  const doses = pickedDate ? dosesOn(pickedDate) : [];
+
+  function turn(by: number) {
+    const to = new Date(month.getFullYear(), month.getMonth() + by, 1);
+    setMonth(to);
+    setPicked(toDay(to) === today.slice(0, 8) + '01' ? today : toDay(to));
+  }
+
+  function skip(med: Med, on: boolean) {
+    if (!on) return onSkip!(med, picked, false);
+    Alert.alert(`Skip ${med.name}?`, `It will not ring on ${formatDay(picked)}. The patient's phone needs internet before then to get this change.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Skip this day', style: 'destructive', onPress: () => onSkip!(med, picked, true) },
+    ]);
+  }
+
+  const arrow = (name: IconName, label: string, by: number) => (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={12} onPress={() => turn(by)} style={{ padding: 4 }}><Icon name={name} /></Pressable>
+  );
+
+  return (
+    <>
+      <Card>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          {arrow('back', 'Previous month', -1)}
+          <Txt kind="heading" accessibilityLiveRegion="polite">{month.toLocaleDateString([], { month: 'long', year: 'numeric' })}</Txt>
+          {arrow('chevron', 'Next month', 1)}
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+            <View key={i} aria-hidden style={{ width: '14.28%' }}><Txt kind="label" muted center style={{ fontSize: 11 }}>{weekdayName(i)}</Txt></View>
+          ))}
+          <View style={{ width: `${month.getDay() * 14.28}%` }} />
+          {days.map((date) => {
+            const day = toDay(date);
+            const state = dayState(dosesOn(date));
+            return (
+              <Pressable key={day} accessibilityRole="button" accessibilityState={{ selected: day === picked }} onPress={() => setPicked(day)}
+                accessibilityLabel={`${formatDay(day)}: ${state ? look[state][1] : 'no medicine'}`}
+                style={{ width: '14.28%', height: 50, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: Math.min(r.tile, 12), backgroundColor: day === picked ? c.tint : undefined }}>
+                <Txt kind={day === today ? 'heading' : 'small'} color={day === today ? c.primary : undefined} maxFontSizeMultiplier={1}>{date.getDate()}</Txt>
+                <View style={{ height: 16 }}>{state && <Icon name={look[state][0]} size={16} color={look[state][2]} />}</View>
+              </Pressable>
+            );
+          })}
+        </View>
+        <View aria-hidden style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 14, rowGap: 4 }}>
+          {Object.values(look).map(([icon, label, color]) => (
+            <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}><Icon name={icon} size={14} color={color} /><Txt kind="small" muted>{label}</Txt></View>
+          ))}
+        </View>
+      </Card>
+
+      {pickedDate && <Txt kind="label" muted style={{ marginLeft: 4 }}>{formatDay(picked)}{doses.length ? '' : ' · No medicine'}</Txt>}
+      {doses.length > 0 && (
+        <Group>
+          {doses.map(({ med, doseAt, state, actedAt }) => {
+            const take = state === 'missed' || state === 'waiting' ? onTake?.(med, doseAt) : undefined;
+            return <Row key={med.id + doseAt} left={<IconTile name={look[state][0]} color={look[state][2]} />} title={`${med.name} ${med.dose}`.trim()}
+              subtitle={`${clock(doseAt)} · ${look[state][1]}${state === 'taken' && actedAt ? ` at ${formatTaken(actedAt, doseAt)}` : ''}${take ? ' · Tap to mark as taken' : ''}`} onPress={take}
+              right={onSkip && picked >= today && (state === 'skipped' || state === 'later' || state === 'waiting')
+                ? <Button size="sm" kind="soft" label={state === 'skipped' ? 'Undo skip' : 'Skip day'} onPress={() => skip(med, state !== 'skipped')} /> : undefined} />;
+          })}
+        </Group>
+      )}
+    </>
+  );
+}

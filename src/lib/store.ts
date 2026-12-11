@@ -9,6 +9,7 @@ export type OutboxRow = { medication_id: string; scheduled_at: string; status: '
 export type AlarmRef = { medId: string; doseAt: number; at: number };
 export type Role = 'patient' | 'caregiver';
 export type Account = { id: string; role: Role; name: string; email?: string; refresh_token: string };
+export type LateTaking = 'off' | 'now' | 'any'; // a missed dose may be marked: never, as taken just now, at any time
 export type IncomingCall = { callId: string; callerId: string; callerName: string; at: number; answered?: boolean };
 
 // The active account's data. Other accounts' copies are parked under "<account id>:<key>" (park.ts).
@@ -18,6 +19,7 @@ type AccountData = {
   log: DoseLog;
   outbox: OutboxRow[];
   alarms: Record<string, AlarmRef>; // native alarm id -> the ring it represents
+  lateTaking: LateTaking; // what the caregiver allows; kept here so it works offline
   call: IncomingCall | null; // the video call ringing right now (patient)
 };
 type Shape = AccountData & {
@@ -26,7 +28,7 @@ type Shape = AccountData & {
   look: Look; // colors, text size and shape, for everyone on this phone
   accounts: Account[]; // accounts that can be reopened on this phone without a password
 };
-const accountDefaults: AccountData = { role: null, meds: [], log: {}, outbox: [], alarms: {}, call: null };
+const accountDefaults: AccountData = { role: null, meds: [], log: {}, outbox: [], alarms: {}, lateTaking: 'now', call: null };
 const defaults: Shape = { ...accountDefaults, me: null, setupDone: false, look: DEFAULT_LOOK, accounts: [] };
 
 export const ACCOUNT_KEYS = Object.keys(accountDefaults);

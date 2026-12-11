@@ -1,11 +1,11 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, AppState, Linking, View } from 'react-native';
 
 import { Greeting } from '@/components/greeting';
 import { SaveAccount } from '@/components/save-account';
 import { useTheme } from '@/components/theme';
-import { Avatar, Button, Field, Group, Hero, Icon, Row, Screen, Section, Txt } from '@/components/ui';
+import { Avatar, Button, Field, Group, Hero, Icon, Notice, Row, Screen, Section, Txt } from '@/components/ui';
 import { myId, supabase } from '@/lib/supabase';
 import { registerPush } from '@/lib/sync';
 
@@ -15,6 +15,7 @@ export default function Caregiver() {
   const { c } = useTheme();
   const [patients, setPatients] = useState<Patient[]>();
   const [code, setCode] = useState('');
+  const [alerts, setAlerts] = useState<'on' | 'off' | 'failed'>('on');
 
   const load = useCallback(async () => {
     const id = await myId();
@@ -27,7 +28,27 @@ export default function Caregiver() {
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
-  useEffect(() => { registerPush().catch(console.warn); }, []);
+  const checkAlerts = useCallback(async (ask: boolean) => {
+    try {
+      const on = await registerPush(ask);
+      setAlerts(on ? 'on' : 'off');
+      return on;
+    } catch (e) {
+      console.warn('registerPush', e);
+      setAlerts('failed');
+    }
+  }, []);
+  useEffect(() => {
+    checkAlerts(true);
+    // back from Settings. Never asks here: the system's question itself sends the app to the background and back
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && checkAlerts(false));
+    return () => sub.remove();
+  }, [checkAlerts]);
+
+  // once denied, iOS/Android won't prompt again: send them to Settings
+  async function allow() {
+    if (await checkAlerts(true) === false) await Linking.openSettings();
+  }
 
   async function link() {
     const { data, error } = await supabase.rpc('link_patient', { code });
@@ -44,12 +65,18 @@ export default function Caregiver() {
     <Screen top>
       <Greeting />
       <SaveAccount />
+      {alerts === 'off' && (
+        <Notice text="Notifications are off. We can't tell you when it's medicine time." button="Allow notifications" onPress={allow} />
+      )}
+      {alerts === 'failed' && (
+        <Notice text="We could not check your alerts. You may miss some." button="Try again" onPress={allow} />
+      )}
       <Hero>
         <Icon name="heart" size={26} color={c.accent} />
         <Txt kind="title" color={c.onHero} style={{ marginTop: 6 }}>
           {patients?.length ? `Caring for ${patients.length === 1 ? patients[0].name || '1 person' : `${patients.length} people`}` : 'Care from anywhere'}
         </Txt>
-        <Txt color={c.onHeroMuted}>{patients?.length ? 'We alert you if a medicine is missed.' : 'Set their medicines here. Their phone rings like a call.'}</Txt>
+        <Txt color={c.onHeroMuted}>{patients?.length ? 'We alert you at medicine time, and if one is missed.' : 'Set their medicines here. Their phone rings like a call.'}</Txt>
       </Hero>
 
       {!!patients?.length && (

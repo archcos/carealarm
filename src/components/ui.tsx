@@ -16,7 +16,9 @@ const icons = {
   add: icon('plus', 'add'),
   alarm: icon('alarm.fill', 'alarm'),
   answer: icon('phone.fill', 'call'),
+  back: icon('chevron.left', 'chevron_left'),
   battery: icon('battery.25', 'battery_alert'),
+  calendar: icon('calendar', 'calendar_month'),
   check: icon('checkmark', 'check'),
   chevron: icon('chevron.right', 'chevron_right'),
   clock: icon('clock.fill', 'schedule'),
@@ -32,10 +34,12 @@ const icons = {
   play: icon('play.fill', 'play_arrow'),
   record: icon('record.circle', 'radio_button_checked'),
   share: icon('square.and.arrow.up', 'share'),
+  skip: icon('forward.fill', 'skip_next'),
   snooze: icon('zzz', 'snooze'),
   stop: icon('stop.fill', 'stop'),
   sun: icon('sun.max.fill', 'light_mode'),
   trash: icon('trash.fill', 'delete'),
+  unlock: icon('lock.open.fill', 'lock_open'),
   video: icon('video.fill', 'videocam'),
   warning: icon('exclamationmark.triangle.fill', 'warning'),
 };
@@ -260,6 +264,17 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
           <Text style={{ fontSize: fs(13), color: k === value ? c.onPrimary : c.text, textAlign: 'center', ...font(600) }}>{options[k]}</Text>
         </Pressable>
       ))}
+    </View>
+  );
+}
+
+/** A number with a minus and a plus button. `label` says it in words. */
+export function Stepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 16 }}>
+      <Button label="−" kind="soft" disabled={value <= min} onPress={() => onChange(value - 1)} />
+      <Txt kind="heading" accessibilityLiveRegion="polite" center style={{ minWidth: 80 }}>{label}</Txt>
+      <Button label="+" kind="soft" disabled={value >= max} onPress={() => onChange(value + 1)} />
     </View>
   );
 }

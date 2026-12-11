@@ -82,6 +82,7 @@ function Screens() {
       <Stack.Screen name="call" options={{ headerShown: false, gestureEnabled: false, presentation: 'fullScreenModal' }} />
       <Stack.Screen name="incoming" options={{ headerShown: false, gestureEnabled: false, presentation: 'fullScreenModal' }} />
       <Stack.Screen name="video" options={{ headerShown: false, gestureEnabled: false, presentation: 'fullScreenModal' }} />
+      <Stack.Screen name="took" options={{ title: 'Mark as taken' }} />
       <Stack.Screen name="caregiver/index" options={{ headerShown: false, title: 'My patients' }} />
       <Stack.Screen name="caregiver/[patientId]" options={{ title: 'Medicines' }} />
       <Stack.Screen name="caregiver/med" options={{ title: 'Medicine' }} />

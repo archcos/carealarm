@@ -12,15 +12,13 @@ import { myId, supabase } from './supabase';
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/** Patient confirms or snoozes a dose: saved locally first, uploaded when there is signal. */
-export async function recordDose(medId: string, doseAt: number, status: 'taken' | 'snoozed') {
-  const now = Date.now();
+/** Patient confirms or snoozes a dose: saved locally first, uploaded when there is signal. `at` = when it was taken. */
+export async function recordDose(medId: string, doseAt: number, status: 'taken' | 'snoozed', at = Date.now()) {
   const log = load('log');
-  log[doseKey(medId, doseAt)] =
-    status === 'taken' ? { status, at: now } : { status, at: now, snoozeUntil: now + SNOOZE_MIN * 60_000 };
-  for (const k in log) if (log[k].at < now - 3 * 86_400_000) delete log[k];
+  for (const k in log) if (log[k].at < Date.now() - 3 * 86_400_000) delete log[k]; // before adding: `at` may be older
+  log[doseKey(medId, doseAt)] = status === 'taken' ? { status, at } : { status, at, snoozeUntil: at + SNOOZE_MIN * 60_000 };
   save('log', log);
-  save('outbox', [...load('outbox'), { medication_id: medId, scheduled_at: iso(doseAt), status, acted_at: iso(now) }]);
+  save('outbox', [...load('outbox'), { medication_id: medId, scheduled_at: iso(doseAt), status, acted_at: iso(at) }]);
   await syncAlarms(); // cancels the retry ring, or arms the snooze ring
   syncPatient();
 }
@@ -41,7 +39,7 @@ export async function pullAndPush() {
   await syncAlarms(); // from cache first, in case the network part hangs on weak data
   const id = await myId();
   if (!id) return;
-  const { data: meds, error } = await supabase.from('medications').select('*').eq('patient_id', id);
+  const { data: meds, error } = await supabase.from('medications').select('*').eq('patient_id', id).order('name');
   if (error) return; // offline: keep the cached schedule
 
   const cached = new Map(load('meds').map((m) => [m.id, m]));
@@ -50,11 +48,26 @@ export async function pullAndPush() {
     audioUri: await cacheMedia(m.audio_path) ?? (cached.get(m.id)?.audio_path === m.audio_path ? cached.get(m.id)?.audioUri : undefined),
     videoUri: await cacheMedia(m.video_path) ?? (cached.get(m.id)?.video_path === m.video_path ? cached.get(m.id)?.videoUri : undefined),
   }))));
+  // doses a caregiver marked as taken, or answered on another phone: stop ringing for them
+  const { data: taken } = await supabase.from('doses').select('medication_id, scheduled_at, acted_at')
+    .eq('patient_id', id).eq('status', 'taken').gte('scheduled_at', iso(Date.now() - 3 * 86_400_000));
+  const log = load('log');
+  for (const d of taken ?? []) {
+    const doseAt = Date.parse(d.scheduled_at), key = doseKey(d.medication_id, doseAt);
+    if (log[key]?.status !== 'taken') log[key] = { status: 'taken', at: Date.parse(d.acted_at ?? d.scheduled_at) };
+  }
+  save('log', log);
   await syncAlarms();
 
   const known = new Set(meds.map((m) => m.id));
   const outbox = load('outbox');
-  const rows = outbox.filter((r) => known.has(r.medication_id)).map((r) => ({ ...r, patient_id: id }));
+  // last answer per dose: Postgres refuses an upsert that touches a row twice, and the outbox would be stuck
+  const last = new Map(outbox
+    .filter((r) => known.has(r.medication_id))
+    // an old snooze must not undo a caregiver's "taken"
+    .filter((r) => r.status === 'taken' || load('log')[doseKey(r.medication_id, Date.parse(r.scheduled_at))]?.status !== 'taken')
+    .map((r) => [r.medication_id + r.scheduled_at, { ...r, patient_id: id }]));
+  const rows = [...last.values()];
   const { error: upErr } = rows.length
     ? await supabase.from('doses').upsert(rows, { onConflict: 'medication_id,scheduled_at' })
     : { error: null };
@@ -99,15 +112,18 @@ export async function uploadMedia(patientId: string, uri: string, contentType: s
   return path;
 }
 
-/** Caregiver: register for "dose not confirmed" pushes. */
-export async function registerPush() {
+/** Caregiver: register for "medicine time" and "dose not confirmed" pushes. False = notifications are off. `ask` may show the system's question. */
+export async function registerPush(ask: boolean): Promise<boolean> {
   if (Platform.OS === 'android')
     await Notifications.setNotificationChannelAsync('alerts', {
-      name: 'Missed medicine alerts',
+      name: 'Medicine alerts',
       importance: Notifications.AndroidImportance.MAX,
     });
-  if ((await Notifications.requestPermissionsAsync()).status !== 'granted') return;
+  const { status } = await (ask ? Notifications.requestPermissionsAsync() : Notifications.getPermissionsAsync());
+  if (status !== 'granted') return false;
   const projectId = Constants.expoConfig?.extra?.eas?.projectId;
   const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
-  await supabase.from('profiles').update({ push_token: token }).eq('id', (await myId())!);
+  const { error } = await supabase.from('profiles').update({ push_token: token }).eq('id', (await myId())!);
+  if (error) throw error;
+  return true;
 }

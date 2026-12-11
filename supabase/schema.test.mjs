@@ -83,6 +83,92 @@ assert.equal(sent[0].body[0].to, 'ExponentPushToken[abc]');
 assert.match(sent[0].body[0].body, /^Lola Rosa has not confirmed Metformin 500mg \(\d{1,2}:\d{2} [AP]M\)$/);
 console.log('push body:', sent[0].body[0].body);
 
+// at medicine time: one push per patient to each caregiver. In a transaction, so now() stays in one minute
+const reminds = async (offset, after = '') => {
+  await db.exec('begin; delete from net.sent');
+  await db.query(`update medications set times = array[to_char((now() + $1::interval) at time zone $2, 'HH24:MI')]`, [offset, tz]);
+  await db.exec(`insert into medications (patient_id, name, times) select patient_id, 'Aspirin', times from medications; ${after}; select remind_caregivers()`);
+  const { rows } = await db.query(`select body from net.sent`);
+  await db.exec('rollback');
+  return rows.flatMap((r) => r.body);
+};
+await fails(as(C, `select remind_caregivers()`), /permission denied/);
+const [reminder, ...extra] = await reminds('0 min');
+assert.equal(extra.length, 0);
+assert.equal(reminder.to, 'ExponentPushToken[abc]');
+assert.equal(reminder.title, "Time for Lola Rosa's medicine");
+assert.match(reminder.body, /^Aspirin, Metformin 500mg \(\d{1,2}:\d{2} [AP]M\)\. Tap to call\.$/);
+assert.deepEqual(reminder.data, { patientId: P });
+assert.equal((await reminds('-1 min')).length, 0);
+assert.equal((await reminds('1 min')).length, 0);
+assert.equal((await reminds('0 min', `update medications set skip_dates = array[(now() at time zone '${tz}')::date]`)).length, 0);
+assert.equal((await reminds('0 min', `update profiles set push_token = null`)).length, 0);
+assert.match((await reminds('0 min', `insert into doses (medication_id, scheduled_at, patient_id, status) select id, date_trunc('minute', now()), patient_id, 'taken' from medications where name = 'Aspirin'`))[0].body, /^Metformin/);
+
+// days: a planned dose on a day the medicine no longer rings is dropped, not reported missed
+const local = (await db.query(`select to_char(t, 'YYYY-MM-DD') as day, extract(dow from t)::int as dow from (select (now() - interval '1 hour') at time zone $1 as t) x`, [tz])).rows[0];
+const keeps = async (set, params) => {
+  await db.exec(`delete from doses`);
+  await as(C, `update medications set weekdays = null, every_days = 1, start_date = null, end_date = null, skip_dates = '{}' where id = $1`, [med]);
+  await as(C, `update medications set ${set} where id = $1`, [med, ...params]);
+  await as(P, `insert into doses (medication_id, scheduled_at, patient_id, status) values ($1, date_trunc('minute', now() - interval '1 hour'), $2, 'pending')`, [med, P]);
+  await db.exec(`select alert_missed_doses()`);
+  return (await db.query(`select * from doses`)).rows.length === 1;
+};
+assert.equal(await keeps('weekdays = $2', [[local.dow]]), true);
+assert.equal(await keeps('weekdays = $2', [[(local.dow + 1) % 7]]), false);
+assert.equal(await keeps('every_days = 2, start_date = $2::date - 2', [local.day]), true);
+assert.equal(await keeps('every_days = 2, start_date = $2::date - 1', [local.day]), false);
+assert.equal(await keeps('start_date = $2, end_date = $2', [local.day]), true);
+assert.equal(await keeps('start_date = $2::date + 1', [local.day]), false);
+assert.equal(await keeps('end_date = $2::date - 1', [local.day]), false);
+assert.equal(await keeps('skip_dates = array[$2::date]', [local.day]), false);
+await fails(as(C, `update medications set weekdays = '{7}' where id = $1`, [med]), /check constraint/);
+await fails(as(C, `update medications set every_days = 2, start_date = null where id = $1`, [med]), /check constraint/);
+await fails(as(C, `update medications set start_date = '2026-12-02', end_date = '2026-12-01' where id = $1`, [med]), /check constraint/);
+assert.equal((await as(P, `update medications set skip_dates = array[$2::date] where id = $1 returning id`, [med, local.day])).rows.length, 0); // caregivers decide
+
+// patient editing: off until a caregiver allows it, for as long as the caregiver chose, then locked again
+const add = (uid, pid) => as(uid, `insert into medications (patient_id, name, times) values ($1, 'Aspirin', '{08:00}') returning id`, [pid]);
+const editDose = async () => (await as(P, `update medications set dose = '500mg' where id = $1 returning id`, [med])).rows.length;
+const allow = (uid, hours) => as(uid, `select extract(epoch from set_patient_editing($1, $2) - now())::int as s`, [P, hours]);
+await fails(add(P, P), /row-level security/);
+await fails(as(P, `update profiles set edit_until = now() + interval '1 day' where id = $1`, [P]), /permission denied/);
+await fails(allow(P, 24), /Only caregivers/);
+await fails(allow(X, 24), /Only caregivers/);
+await fails(allow(C, 721), /up to 30 days/);
+assert.equal((await allow(C, 3)).rows[0].s, 3 * 3600);
+assert.equal(await editDose(), 1);
+const own = (await add(P, P)).rows[0].id;
+await fails(add(P, X), /row-level security/); // own medicines only
+await fails(as(P, `update medications set patient_id = $2 where id = $1`, [own, X]), /row-level security/);
+assert.equal((await as(P, `delete from medications where id = $1 returning id`, [own])).rows.length, 0); // only caregivers delete
+await db.exec(`update profiles set edit_until = now() - interval '1 second' where id = '${P}'`); // the time is over
+assert.equal(await editDose(), 0);
+await fails(add(P, P), /row-level security/);
+await allow(C, 24);
+assert.equal(await editDose(), 1);
+await allow(C, 0); // lock now
+assert.equal(await editDose(), 0);
+await as(C, `delete from medications where id = $1`, [own]);
+
+// late marking: caregivers choose
+const late = (uid, mode) => as(uid, `select set_late_taking($1, $2)`, [P, mode]);
+await fails(late(P, 'any'), /Only caregivers/);
+await fails(late(X, 'any'), /Only caregivers/);
+await fails(late(C, 'x'), /check constraint/);
+await fails(as(P, `update profiles set late_taking = 'any' where id = $1`, [P]), /permission denied/);
+await late(C, 'any');
+assert.equal((await as(P, `select late_taking from profiles where id = $1`, [P])).rows[0].late_taking, 'any');
+await keeps('every_days = 1', []);
+await db.exec(`delete from net.sent where ctid <> (select min(ctid) from net.sent)`);
+
+// a caregiver marks a missed dose as taken; a stranger cannot
+const mark = (uid) => as(uid, `update doses set status = 'taken', acted_at = now() where medication_id = $1 and status = 'missed' returning 1`, [med]);
+assert.equal((await mark(X)).rows.length, 0);
+assert.equal((await mark(C)).rows.length, 1);
+await db.exec(`update doses set status = 'missed'`);
+
 // late "taken" from the phone overrides "missed"
 await as(P, `insert into doses (medication_id, scheduled_at, patient_id, status, acted_at) values ($1, date_trunc('minute', now() - interval '1 hour'), $2, 'taken', now())
   on conflict (medication_id, scheduled_at) do update set status = excluded.status, acted_at = excluded.acted_at`, [med, P]);

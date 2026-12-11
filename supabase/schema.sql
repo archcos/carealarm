@@ -15,6 +15,8 @@ create table public.profiles (
   push_token text, -- Expo push token: caregiver alerts; on an Android patient it also wakes the phone for video calls
   voip_token text, -- iOS patient only: PushKit VoIP token for video calls (sent to APNs by the livekit-token function)
   tz text,
+  edit_until timestamptz, -- patient only: may add and edit medicines until then; set by set_patient_editing()
+  late_taking text not null default 'now' check (late_taking in ('off', 'now', 'any')), -- patient only: may mark a missed dose as taken; set by set_late_taking()
   last_seen timestamptz
 );
 
@@ -30,9 +32,15 @@ create table public.medications (
   name text not null check (length(name) between 1 and 80),
   dose text not null default '' check (length(dose) <= 80),
   times text[] not null check (cardinality(times) between 1 and 12),
+  weekdays smallint[] check (cardinality(weekdays) > 0 and weekdays <@ '{0,1,2,3,4,5,6}'), -- 0 = Sunday; null = any day
+  every_days int not null default 1 check (every_days between 1 and 90), -- counted from start_date
+  start_date date,
+  end_date date check (end_date >= start_date),
+  skip_dates date[] not null default '{}', -- days the caregiver cancelled
   audio_path text,
   video_path text,
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  check (every_days = 1 or start_date is not null)
 );
 
 create table public.doses (
@@ -66,7 +74,7 @@ create policy "see self, my patients, my caregivers" on public.profiles for sele
 );
 create policy "create own profile" on public.profiles for insert with check (id = auth.uid());
 create policy "update own profile" on public.profiles for update using (id = auth.uid());
--- invite_code and role are not user-editable
+-- invite_code, role, edit_until and late_taking are not user-editable
 revoke insert, update on public.profiles from authenticated, anon;
 grant insert (id, role, name) on public.profiles to authenticated;
 grant update (name, push_token, voip_token, tz, last_seen) on public.profiles to authenticated;
@@ -78,6 +86,12 @@ create policy "patient and caregivers read" on public.medications for select
   using (patient_id = auth.uid() or public.is_caregiver_of(patient_id));
 create policy "caregivers write" on public.medications for all
   using (public.is_caregiver_of(patient_id)) with check (public.is_caregiver_of(patient_id));
+create policy "patient adds while unlocked" on public.medications for insert with check (
+  patient_id = auth.uid() and exists (select 1 from public.profiles p where p.id = auth.uid() and p.edit_until > now())
+);
+create policy "patient edits while unlocked" on public.medications for update using (
+  patient_id = auth.uid() and exists (select 1 from public.profiles p where p.id = auth.uid() and p.edit_until > now())
+);
 
 create policy "patient and caregivers read" on public.doses for select
   using (patient_id = auth.uid() or public.is_caregiver_of(patient_id));
@@ -87,6 +101,12 @@ create policy "patient inserts own doses" on public.doses for insert with check 
 );
 create policy "patient updates own doses" on public.doses for update using (patient_id = auth.uid())
   with check (patient_id = auth.uid());
+
+-- Caregiver marks a dose as taken for the patient. Update only: the patient's phone plans the doses.
+create policy "caregivers update doses" on public.doses for update using (public.is_caregiver_of(patient_id)) with check (
+  public.is_caregiver_of(patient_id)
+  and exists (select 1 from public.medications m where m.id = medication_id and m.patient_id = doses.patient_id)
+);
 
 -- Live video calls: the LiveKit room of a linked caregiver/patient pair, or null when they are not linked.
 -- Runs with the caller's rights, so the "see my links" policy is the check. The livekit-token Edge Function
@@ -111,6 +131,27 @@ begin
   if pid is null then return null; end if; -- not raise: that would roll back the attempt and disable the rate limit
   insert into public.links values (auth.uid(), pid) on conflict do nothing;
   return pid;
+end $$;
+
+-- Caregiver lets the patient add and edit medicines for this many hours; 0 locks it now. It locks by itself when the time is over.
+create function public.set_patient_editing(patient uuid, for_hours int) returns timestamptz
+language plpgsql security definer set search_path = '' as $$
+declare until timestamptz;
+begin
+  if not public.is_caregiver_of(patient) then raise exception 'Only caregivers can allow editing'; end if;
+  if for_hours is null or for_hours not between 0 and 720 then raise exception 'Choose up to 30 days'; end if;
+  if for_hours > 0 then until := now() + make_interval(hours => for_hours); end if;
+  update public.profiles set edit_until = until where id = patient;
+  return until;
+end $$;
+
+-- Caregiver chooses how the patient may mark a missed dose: not at all, as taken just now, or at any time they pick.
+-- Only the app holds the patient to it: refusing rows here would also drop doses taken on time but uploaded late.
+create function public.set_late_taking(patient uuid, mode text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_caregiver_of(patient) then raise exception 'Only caregivers can change this'; end if;
+  update public.profiles set late_taking = mode where id = patient;
 end $$;
 
 -- Media: <patient_id>/<file>. Patient and their caregivers read; caregivers write.
@@ -138,6 +179,16 @@ language sql security definer set search_path = '' as $$
   delete from auth.users where id = auth.uid()
 $$;
 
+-- Does this medicine ring at t? t = the patient's local clock.
+create function public.is_dose_time(m public.medications, t timestamp) returns boolean
+language sql stable set search_path = '' as $$
+  select to_char(t, 'HH24:MI') = any (m.times)
+    and (m.weekdays is null or extract(dow from t)::smallint = any (m.weekdays))
+    and (m.start_date is null or (t::date >= m.start_date and (t::date - m.start_date) % m.every_days = 0))
+    and (m.end_date is null or t::date <= m.end_date)
+    and t::date <> all (m.skip_dates)
+$$;
+
 -- Every 5 min: doses still unconfirmed 40 min after their time become "missed" and caregivers get a
 -- free push via Expo's push service (which relays to FCM/APNs). Works even when the patient's phone is
 -- offline or dead, because the phone uploads its planned doses ahead of time.
@@ -145,10 +196,15 @@ create function public.alert_missed_doses() returns void
 language plpgsql security definer set search_path = '' as $$
 declare msgs jsonb;
 begin
-  -- caregiver moved or removed a time: drop doses the phone planned under the old schedule
-  delete from public.doses d using public.medications m, public.profiles p
-  where d.status = 'pending' and m.id = d.medication_id and p.id = d.patient_id
-    and not (to_char(d.scheduled_at at time zone coalesce(p.tz, 'Asia/Manila'), 'HH24:MI') = any (m.times));
+  -- caregiver changed the times or days, or skipped the day: drop doses the phone planned under the old schedule
+  delete from public.doses where (medication_id, scheduled_at) in (
+    select d.medication_id, d.scheduled_at
+    from public.doses d
+    join public.medications m on m.id = d.medication_id
+    join public.profiles p on p.id = d.patient_id
+    where d.status in ('pending', 'snoozed')
+      and not public.is_dose_time(m, d.scheduled_at at time zone coalesce(p.tz, 'Asia/Manila'))
+  );
 
   with missed as (
     update public.doses set status = 'missed'
@@ -183,3 +239,44 @@ end $$;
 
 revoke execute on function public.alert_missed_doses() from public, anon, authenticated;
 select cron.schedule('alert-missed-doses', '*/5 * * * *', 'select public.alert_missed_doses()');
+
+-- Every minute: caregivers get a push for each patient with a medicine due right now, so they can call. Reads the
+-- medicines, not the planned doses, so it works even if the patient's phone has been off for days.
+create function public.remind_caregivers() returns void
+language plpgsql security definer set search_path = '' as $$
+declare msgs jsonb;
+begin
+  select jsonb_agg(msg) into msgs from (
+    select jsonb_build_object(
+      'to', c.push_token,
+      'title', 'Time for ' || coalesce(nullif(p.name, ''), 'your patient') || '''s medicine',
+      'body', string_agg(trim(m.name || ' ' || m.dose), ', ' order by m.name)
+        || ' (' || to_char(now() at time zone coalesce(p.tz, 'Asia/Manila'), 'FMHH12:MI AM') || '). Tap to call.',
+      'sound', 'default', 'priority', 'high', 'channelId', 'alerts',
+      'data', jsonb_build_object('patientId', p.id)
+    ) as msg
+    from public.medications m
+    join public.profiles p on p.id = m.patient_id
+    join public.links l on l.patient_id = p.id
+    join public.profiles c on c.id = l.caregiver_id
+    where c.push_token is not null
+      and public.is_dose_time(m, now() at time zone coalesce(p.tz, 'Asia/Manila'))
+      and not exists (
+        select 1 from public.doses d
+        where d.medication_id = m.id and d.scheduled_at = date_trunc('minute', now()) and d.status = 'taken'
+      )
+    group by c.id, p.id
+  ) x;
+
+  -- shortcut: Expo accepts 100 messages per request; batch the array if more than that are ever due in one minute
+  if msgs is not null then
+    perform net.http_post(
+      url := 'https://exp.host/--/api/v2/push/send',
+      body := msgs,
+      headers := '{"Content-Type": "application/json"}'::jsonb
+    );
+  end if;
+end $$;
+
+revoke execute on function public.remind_caregivers() from public, anon, authenticated;
+select cron.schedule('remind-caregivers', '* * * * *', 'select public.remind_caregivers()');

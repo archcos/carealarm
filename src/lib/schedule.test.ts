@@ -1,19 +1,10 @@
 // Run: npm test   (Node's built-in runner; strips TS types natively)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { doseKey, dueDoses, fallbackMed, nextDose, parseTimes, planRings, RETRY_MIN, todayDoses, type Med } from './schedule.ts';
+import { dayDoses, dayState, describeRepeat, doseKey, dueDoses, fallbackMed, nextDose, planRings, RETRY_MIN, todayDoses, type DoseRow, type Med } from './schedule.ts';
 
 const at = (h: number, m = 0, dayOffset = 0) => new Date(2026, 11, 8 + dayOffset, h, m).getTime();
 const med: Med = { id: 'm1', name: 'Metformin', dose: '500mg', times: ['08:00', '20:00'] };
-
-test('parseTimes accepts common caregiver input', () => {
-  assert.deepEqual(parseTimes('8:00 AM, 8pm'), ['08:00', '20:00']);
-  assert.deepEqual(parseTimes('20:30, 8, 12am, 12 PM'), ['00:00', '08:00', '12:00', '20:30']);
-  assert.equal(parseTimes(''), null);
-  assert.equal(parseTimes('25:00'), null);
-  assert.equal(parseTimes('13pm'), null);
-  assert.equal(parseTimes('8:00, banana'), null);
-});
 
 test('planRings arms first ring + retry for each future dose', () => {
   const rings = planRings([med], {}, at(7), 1);
@@ -68,4 +59,60 @@ test('fallbackMed prefers the due medicine with a video, then the next one', () 
   assert.equal(fallbackMed([b, a, c], {}, at(8, 5))?.id, 'a'); // a is due
   assert.equal(fallbackMed([a, b, c], {}, at(10))?.id, 'b'); // nothing due; next with a video
   assert.equal(fallbackMed([c], {}, at(8, 5)), undefined);
+});
+
+// 2026-12-08, the day at() counts from, is a Tuesday
+const ringDays = (m: Partial<Med>, days?: number) =>
+  planRings([{ ...med, times: ['08:00'], ...m }], {}, at(7), days).filter((r) => r.at === r.doseAt).map((r) => new Date(r.at).getDate());
+
+test('repeats: weekdays, every few days, one time, start, end and skipped days', () => {
+  assert.deepEqual(ringDays({}), [8, 9, 10]);
+  assert.deepEqual(ringDays({ weekdays: null, every_days: 1, start_date: null, end_date: null, skip_dates: [] }), [8, 9, 10]); // as the server sends it
+  assert.deepEqual(ringDays({ weekdays: [1, 5] }), [11, 14, 18]);
+  assert.deepEqual(ringDays({ every_days: 3, start_date: '2026-12-06' }), [9, 12, 15]);
+  assert.deepEqual(ringDays({ start_date: '2026-12-20', end_date: '2026-12-20' }), [20]);
+  assert.deepEqual(ringDays({ end_date: '2026-12-09' }), [8, 9]);
+  assert.deepEqual(ringDays({ end_date: '2026-12-07' }), []);
+  assert.deepEqual(ringDays({ skip_dates: ['2026-12-08'] }), [9, 10, 11]);
+});
+
+test('nextDose finds a dose weeks away, and none once the dates are over', () => {
+  assert.equal(nextDose([{ ...med, start_date: '2026-12-28' }], at(7))?.doseAt, at(8, 0, 20));
+  assert.equal(nextDose([{ ...med, end_date: '2026-12-08' }], at(21)), undefined);
+});
+
+test('a skipped day does not ring, is not due and is not listed', () => {
+  const skipped = { ...med, skip_dates: ['2026-12-08'] };
+  assert.equal(dueDoses([skipped], {}, at(8, 5)).length, 0);
+  assert.equal(todayDoses([skipped], {}, at(7)).length, 0);
+});
+
+test('describeRepeat', () => {
+  const say = (m: Partial<Med>) => describeRepeat({ ...med, ...m }, at(7));
+  assert.equal(say({}), 'Every day');
+  assert.match(say({ weekdays: [1, 3] }), /^\S+, \S+$/);
+  assert.match(say({ every_days: 2, start_date: '2026-12-01' }), /^Every 2 days$/);
+  assert.match(say({ start_date: '2026-12-20', end_date: '2026-12-20' }), /20.* only$/);
+  assert.match(say({ end_date: '2026-12-07' }), /^Every day ended /);
+});
+
+test('dayDoses: taken, missed, waiting, later, skipped', () => {
+  const now = at(8, 5);
+  const row = (ms: number, status: DoseRow['status']): DoseRow => ({ medication_id: 'm1', scheduled_at: new Date(ms).toISOString(), status, acted_at: null });
+  const states = (offset: number, rows: DoseRow[] = [], m: Partial<Med> = {}, log = {}) =>
+    dayDoses([{ ...med, ...m }], rows, log, new Date(at(0, 0, offset)), now).map((d) => d.state);
+  assert.deepEqual(states(0, [row(at(8), 'pending')]), ['waiting', 'later']);
+  assert.deepEqual(states(0, [], {}, { [doseKey('m1', at(8))]: { status: 'taken', at: now } }), ['taken', 'later']); // answered offline
+  assert.deepEqual(states(-1, [row(at(8, 0, -1), 'taken'), row(at(20, 0, -1), 'missed')]), ['taken', 'missed']);
+  // marked late, not uploaded yet: the phone's own answer wins over the server's "missed"
+  const lateLog = { [doseKey('m1', at(8, 0, -1))]: { status: 'taken' as const, at: at(8, 4) } };
+  assert.deepEqual(dayDoses([med], [row(at(8, 0, -1), 'missed')], lateLog, new Date(at(0, 0, -1)), now).map((d) => [d.state, d.actedAt]), [['taken', at(8, 4)]]);
+  assert.deepEqual(states(-1), []); // no record: not called missed
+  assert.deepEqual(states(1), ['later', 'later']);
+  assert.deepEqual(states(1, [], { skip_dates: ['2026-12-09'] }), ['skipped', 'skipped']);
+  // the caregiver moved the time: what was taken stays, the stale plan goes
+  assert.deepEqual(states(-1, [row(at(6, 0, -1), 'taken'), row(at(9, 0, -1), 'pending')]), ['taken']);
+  assert.equal(dayState([{ state: 'taken' }, { state: 'missed' }]), 'missed');
+  assert.equal(dayState([{ state: 'taken' }, { state: 'skipped' }]), 'taken');
+  assert.equal(dayState([]), undefined);
 });

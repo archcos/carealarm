@@ -4,32 +4,37 @@ import { useCallback, useEffect, useState } from 'react';
 import { Linking, Platform, Share, View } from 'react-native';
 import AlarmScheduler, { type AlarmPermissionResponse } from 'react-native-alarm-scheduler';
 
+import { Calendar } from '@/components/calendar';
 import { DayArc } from '@/components/day-arc';
 import { Greeting } from '@/components/greeting';
+import { MedList } from '@/components/med-list';
 import { SaveAccount } from '@/components/save-account';
 import { useTheme } from '@/components/theme';
-import { Button, Card, Group, Hero, IconTile, Notice, Row, Screen, Section, TextButton, Txt, type IconName } from '@/components/ui';
+import { Button, Card, Group, Hero, IconTile, Notice, Row, Screen, Section, Segmented, TextButton, Txt, type IconName } from '@/components/ui';
 import { syncAlarms } from '@/lib/alarms';
 import { registerCallPush } from '@/lib/calls';
-import { dueDoses, nextDose, todayDoses } from '@/lib/schedule';
-import { load } from '@/lib/store';
+import { DUE_WINDOW_MIN, dueDoses, formatDay, formatMoment, nextDose, toDay, todayDoses, type Med } from '@/lib/schedule';
+import { load, save } from '@/lib/store';
 import { myId, supabase } from '@/lib/supabase';
 import { syncPatient } from '@/lib/sync';
 
+const TABS = { today: 'Today', calendar: 'Calendar', meds: 'Medicines' };
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-const snapshot = () => ({ now: Date.now(), meds: load('meds'), log: load('log') });
+const snapshot = () => ({ now: Date.now(), meds: load('meds'), log: load('log'), account: load('me'), lateTaking: load('lateTaking') });
 
 function until(ms: number) {
   const min = Math.max(1, Math.round(ms / 60_000));
   if (min < 60) return `in ${min} min`;
+  if (min >= 48 * 60) return `in ${Math.round(min / 1440)} days`;
   return `in ${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
 }
 
 export default function Patient() {
   const { c, r } = useTheme();
-  const [{ now, meds, log }, setLocal] = useState(snapshot);
+  const [{ now, meds, log, account, lateTaking }, setLocal] = useState(snapshot);
+  const [tab, setTab] = useState<keyof typeof TABS>('today');
   const [perm, setPerm] = useState<AlarmPermissionResponse>();
-  const [me, setMe] = useState<{ invite_code: string; caregivers: string[] }>();
+  const [me, setMe] = useState<{ invite_code: string; edit_until: string | null; caregivers: string[] }>();
 
   const refresh = useCallback(async () => {
     setLocal(snapshot());
@@ -37,18 +42,21 @@ export default function Patient() {
     const id = await myId();
     if (!id) return;
     const [{ data: p }, { data: links }] = await Promise.all([
-      supabase.from('profiles').select('invite_code').eq('id', id).single(),
+      supabase.from('profiles').select('invite_code, edit_until, late_taking').eq('id', id).single(),
       supabase.from('links').select('profiles!links_caregiver_id_fkey(name)').eq('patient_id', id),
     ]);
-    if (p) setMe({ invite_code: p.invite_code, caregivers: (links ?? []).map((l: any) => l.profiles?.name) });
+    if (!p) return;
+    save('lateTaking', p.late_taking);
+    setLocal(snapshot());
+    setMe({ ...p, caregivers: (links ?? []).map((l: any) => l.profiles?.name) });
   }, []);
 
   useFocusEffect(useCallback(() => { syncPatient()?.then(refresh); refresh(); }, [refresh]));
   useEffect(() => {
     registerCallPush(); // just logged in: caregivers can call right away
-    const t = setInterval(() => setLocal(snapshot()), 30_000);
+    const t = setInterval(refresh, 30_000); // also notices the caregiver locking or unlocking
     return () => clearInterval(t);
-  }, []);
+  }, [refresh]);
 
   async function fix(action: () => Promise<unknown>) {
     await action();
@@ -56,16 +64,25 @@ export default function Patient() {
     refresh();
   }
 
-  const { invite_code: code, caregivers = [] } = me ?? {};
+  /** What tapping an unconfirmed dose does: nothing when it is late and the caregiver does not allow that. */
+  const take = (med: Med, doseAt: number) => lateTaking === 'off' && now - doseAt >= DUE_WINDOW_MIN * 60_000 ? undefined
+    : () => router.push({ pathname: '/took', params: { medId: med.id, doseAt: String(doseAt), title: `${med.name} ${med.dose}`.trim() } });
+
+  const { invite_code: code, edit_until: editUntil, caregivers = [] } = me ?? {};
+  const canEdit = !!account && !!editUntil && Date.parse(editUntil) > now; // only for show: the server decides
+  const openMed = (medId?: string) => router.push({ pathname: '/caregiver/med', params: { patientId: account!, medId } });
   const due = dueDoses(meds, log, now);
   const next = nextDose(meds, now);
   const today = todayDoses(meds, log, now);
-  const nextDay = next && (new Date(next.doseAt).toDateString() === new Date(now).toDateString() ? 'Today' : 'Tomorrow');
+  const nextDate = next && toDay(new Date(next.doseAt));
+  const tomorrow = new Date(now);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const nextDay = nextDate && (nextDate === toDay(new Date(now)) ? 'Today' : nextDate === toDay(tomorrow) ? 'Tomorrow' : formatDay(nextDate));
   const look: Record<(typeof today)[number]['state'], [IconName, string | undefined, string]> = {
     taken: ['check', c.good, 'Taken'],
-    due: ['alarm', c.warn, 'Take it now'],
+    due: ['alarm', c.warn, 'Take it now, then tap to mark as taken'],
     later: ['clock', undefined, 'Coming up'],
-    past: ['warning', c.muted, 'Not confirmed on this phone'],
+    past: ['warning', c.muted, lateTaking === 'off' ? 'Not confirmed on this phone' : 'Not confirmed. Tap to mark as taken'],
   };
 
   return (
@@ -88,7 +105,9 @@ export default function Patient() {
         <Notice text="This iPhone needs iOS 26 to ring like a call. Until then you get loud notifications." button="Allow notifications" onPress={() => fix(Notifications.requestPermissionsAsync)} />
       )}
 
-      <Hero style={{ paddingHorizontal: 12 }}>
+      <Segmented options={TABS} value={tab} onChange={setTab} />
+
+      {(tab === 'today' || due.length > 0) && <Hero style={{ paddingHorizontal: 12 }}>
         <DayArc now={now} doses={today.map((d) => ({ doseAt: d.doseAt, taken: d.state === 'taken' }))}>
           {due.length > 0 ? (
             <>
@@ -101,6 +120,8 @@ export default function Patient() {
               <Txt kind="display" color={c.onHero}>{clock(next.doseAt)}</Txt>
               <Txt kind="heading" color={c.onHero} center>{next.med.name} {next.med.dose}</Txt>
             </>
+          ) : meds.length > 0 ? (
+            <Txt kind="title" color={c.onHero} center>No more medicine planned</Txt>
           ) : (
             <>
               <Txt kind="title" color={c.onHero} center>No medicines yet</Txt>
@@ -112,22 +133,38 @@ export default function Patient() {
           <Button key={med.id + doseAt} icon="pill" kind="accent" size="lg" label={`Take ${med.name}`} style={{ marginTop: 8 }}
             onPress={() => router.push({ pathname: '/call', params: { medId: med.id, doseAt: String(doseAt) } })} />
         ))}
-      </Hero>
+      </Hero>}
 
-      {today.length > 0 && (
+      {tab === 'calendar' && account && <Calendar patientId={account} meds={meds} log={log} onTake={take} />}
+
+      {tab === 'meds' && (
+        <>
+          <Group>
+            <Row left={<IconTile name={canEdit ? 'unlock' : 'lock'} />} title={canEdit ? 'You can edit your medicines' : 'Medicines are locked'}
+              subtitle={canEdit ? `Until ${formatMoment(editUntil)}` : 'To add or change one, ask your caregiver to allow it.'} />
+          </Group>
+          {canEdit && <Button label="Add medicine" icon="add" onPress={() => openMed()} />}
+          {meds.length > 0
+            ? <MedList meds={meds} onOpen={canEdit ? (m) => openMed(m.id) : undefined} />
+            : <Txt muted style={{ marginLeft: 4 }}>No medicines yet.</Txt>}
+        </>
+      )}
+
+      {tab === 'today' && today.length > 0 && (
         <>
           <Section>Today</Section>
           <Group>
             {today.map(({ med, doseAt, state }) => (
               <Row key={med.id + doseAt} left={<IconTile name={look[state][0]} color={look[state][1]} />} title={`${med.name} ${med.dose}`.trim()}
-                subtitle={look[state][2]} right={<Txt kind="heading" muted>{clock(doseAt)}</Txt>} />
+                subtitle={look[state][2]} right={<Txt kind="heading" muted>{clock(doseAt)}</Txt>}
+                onPress={state === 'due' || state === 'past' ? take(med, doseAt) : undefined} />
             ))}
           </Group>
         </>
       )}
 
-      <Section>My caregivers</Section>
-      <Card>
+      {tab === 'today' && <Section>My caregivers</Section>}
+      {tab === 'today' && <Card>
         <Txt>{caregivers.length ? caregivers.join(', ') : 'Nobody yet. Share this code to connect.'}</Txt>
         <View style={{ flexDirection: 'row', gap: 5 }} accessible accessibilityLabel={`Your code: ${code ? code.split('').join(' ') : 'loading'}`}>
           {(code ?? '········').split('').map((ch, i) => (
@@ -138,9 +175,9 @@ export default function Patient() {
         </View>
         <Button label="Share my code" icon="share" kind="soft" size="sm" disabled={!code} style={{ alignSelf: 'flex-start' }}
           onPress={() => Share.share({ message: `My CareAlarm code: ${code}` })} />
-      </Card>
+      </Card>}
 
-      {Platform.OS === 'android' && (
+      {tab === 'today' && Platform.OS === 'android' && (
         <TextButton label="Reminders stop sometimes? Fix battery settings"
           onPress={() => Linking.sendIntent('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS')} />
       )}

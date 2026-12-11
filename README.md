@@ -2,9 +2,10 @@
 
 Medication reminders that ring the patient like a phone call. Built with Expo SDK 58 and React Native 0.88. Runs on Android and iOS.
 
-- **Patient phone:** at medicine time it rings full-screen, even when locked. Tapping **Answer** opens a call screen. It plays the caregiver's recorded video or voice, or reads the medicine name aloud. Two big buttons: **I took it** / **Remind me in 10 min**. If nobody answers, it rings again 12 minutes later.
-- **Caregiver phone:** links to the patient with an 8-character code. Adds medicines, times, and a voice or video message. Sees 7 days of history (taken / missed / snoozed) and when the patient's phone was last online. Gets a free push alert if a dose is still unconfirmed 40 minutes after its time.
-- **Offline-first:** the patient's phone schedules all rings locally, three days ahead. Recordings are cached on the phone. Confirmations are saved locally and uploaded when there is signal. Weak data only delays syncing; it never stops a reminder.
+- **Patient phone:** at medicine time it rings full-screen, even when locked. Tapping **Answer** opens a call screen. It plays the caregiver's recorded video or voice, or reads the medicine name aloud. Two big buttons: **I took it** / **Remind me in 10 min**. If nobody answers, it rings again 12 minutes later. A missed dose can be tapped on the **Today** or **Calendar** tab. Under **Late medicine** the caregiver chooses whether it can be marked: not at all, as taken just now (the default), or at any date and time. A caregiver can always mark a missed dose as taken for the patient, from **Calendar** or **History**; the patient's phone stops ringing for it after its next sync.
+- **Caregiver phone:** links to the patient with an 8-character code. Adds medicines, alarm times, days (every day, some weekdays, every few days or one date, with optional start and end) and a voice or video message. Sees a calendar of every day (taken / missed / waiting / not yet / skipped), can skip a coming day, sees 7 days of history, and when the patient's phone was last online. Gets a free push alert at every medicine time, so they can call, and another if the dose is still unconfirmed 40 minutes later.
+- **Patient editing:** medicines are locked on the patient's phone. A caregiver can allow the patient to add and edit them for a number of hours or days (up to 30 days). It locks again by itself, or at once with **Lock now**. The database enforces this, not only the screen. Patients never delete medicines or record messages.
+- **Offline-first:** the patient's phone schedules all rings locally, for each medicine's next three days. Recordings are cached on the phone. Confirmations are saved locally and uploaded when there is signal. Weak data only delays syncing; it never stops a reminder.
 
 ## Run it
 
@@ -22,6 +23,10 @@ Native modules are required, so **Expo Go will not work**. Use a development bui
    npx expo run:android
    ```
    Alternatively, use `eas build --profile development`. iOS builds need a Mac or EAS. AlarmKit cannot ring in the iOS Simulator.
+
+**Upgrading a database made before 2026-12-11:** run [supabase/add-medicine-dates.sql](supabase/add-medicine-dates.sql) once in the SQL editor, before using an app built after that date.
+
+**Upgrading a database made before patients could edit medicines:** then run [supabase/add-patient-editing.sql](supabase/add-patient-editing.sql), then [supabase/add-late-taking.sql](supabase/add-late-taking.sql), then [supabase/add-dose-reminders.sql](supabase/add-dose-reminders.sql), once each in the SQL editor, before using the new app.
 
 Tests: `npm test` checks the scheduling logic. `npm run test:db` runs the schema, row-level security, rate limit and missed-dose alert job against an in-memory Postgres.
 
@@ -51,10 +56,11 @@ Supabase sends the emails, so set this up in its dashboard under **Authenticatio
 
 | Piece | Where |
 | --- | --- |
-| Which rings should exist (first ring, retry or snooze, 3-day window) | [src/lib/schedule.ts](src/lib/schedule.ts) (pure, tested) |
+| Which rings should exist (repeat days, skipped days, first ring, retry or snooze, next 3 days it rings) | [src/lib/schedule.ts](src/lib/schedule.ts) (pure, tested) |
 | Arming them as native alarms; iOS < 26 falls back to notifications | [src/lib/alarms.ts](src/lib/alarms.ts) |
 | Sync: pull meds and media, push confirmations and planned doses | [src/lib/sync.ts](src/lib/sync.ts) |
 | Call screen | [src/app/call.tsx](src/app/call.tsx) |
+| Medicine-time push to caregivers (pg_cron every minute, Expo push API) | `remind_caregivers()` in [supabase/schema.sql](supabase/schema.sql) |
 | Missed-dose push to caregivers (pg_cron every 5 min, Expo push API) | `alert_missed_doses()` in [supabase/schema.sql](supabase/schema.sql) |
 | Live video calls: token, ringing, call screens | [livekit-token](supabase/functions/livekit-token/index.ts), [src/lib/calls.ts](src/lib/calls.ts), [src/app/video.tsx](src/app/video.tsx) (see [Phase 2](#phase-2-live-video-calls)) |
 
