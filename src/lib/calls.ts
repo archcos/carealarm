@@ -41,8 +41,23 @@ export async function callToken(peerId: string, ring: boolean) {
   return data;
 }
 
+/** Caregiver: adds a call to the history. A problem here must never stop the call itself. */
+export async function logCall(patient_id: string): Promise<string | undefined> {
+  const { data, error } = await supabase.from('calls').insert({ caregiver_id: await myId(), patient_id }).select('id').single();
+  if (error) console.warn('logCall', error);
+  return data?.id;
+}
+
+export async function updateCall(logged: Promise<string | undefined>, change: { answered_at: string } | { ended_at: string }) {
+  const id = await logged;
+  if (!id) return;
+  const { error } = await supabase.from('calls').update(change).eq('id', id);
+  if (error) console.warn('updateCall', error);
+}
+
 /** Patient: let caregivers ring this phone. */
 let registered: Promise<void> | undefined;
+let asked = false;
 export const registerCallPush = () => (registered ??= register().catch((e) => { registered = undefined; console.warn('registerCallPush', e); }));
 /** Another account is about to use this phone: its patient must register too. */
 export const resetCallPush = () => { registered = undefined; };
@@ -67,7 +82,13 @@ async function register() {
     { identifier: 'answer', buttonTitle: 'Answer', options: { opensAppToForeground: true } },
     { identifier: 'decline', buttonTitle: 'Decline', options: { opensAppToForeground: false } },
   ]);
-  if ((await Notifications.requestPermissionsAsync()).status !== 'granted') return;
+  // asks once: the system's question sends the app to the background and back, which would ask again
+  const { status } = await (asked ? Notifications.getPermissionsAsync() : Notifications.requestPermissionsAsync());
+  asked = true;
+  if (status !== 'granted') {
+    registered = undefined; // try again next time: until then calls would ring the phone this account was on before
+    return;
+  }
   const token = (await Notifications.getExpoPushTokenAsync({ projectId: Constants.expoConfig?.extra?.eas?.projectId })).data;
   const { error } = await supabase.from('profiles').update({ push_token: token }).eq('id', id);
   if (error) throw error;

@@ -10,7 +10,7 @@ import RNCallKeep from 'react-native-callkeep';
 
 import { useTheme } from '@/components/theme';
 import { Backdrop, Button, RoundButton, Txt } from '@/components/ui';
-import { callToken, RING_MS } from '@/lib/calls';
+import { callToken, logCall, RING_MS, updateCall } from '@/lib/calls';
 import { fallbackMed } from '@/lib/schedule';
 import { load } from '@/lib/store';
 
@@ -25,19 +25,32 @@ export default function Video() {
   const [ended, setEnded] = useState<Ended>();
   const [attempt, setAttempt] = useState(0);
   const connected = useRef(false);
+  const logged = useRef<Promise<string | undefined>>(undefined); // call history; only the caregiver's phone writes it
+  const answered = useRef(false);
   const stopped = useRef(false); // hung up or ended: later disconnect/end events must not navigate again
 
   useEffect(() => {
-    connected.current = stopped.current = false;
+    connected.current = stopped.current = answered.current = false;
+    const entry = logged.current = ring === '1' ? logCall(peerId) : undefined;
     AudioSession.startAudioSession();
     callToken(peerId, ring === '1')
       .then((c) => (ring === '1' && !c.rang ? stop('not-reachable') : setConn(c)))
       .catch(() => stop('failed'));
     // weak data: if the room isn't up in 15 s, stop waiting
     const t = setTimeout(() => !connected.current && stop('failed'), CONNECT_MS);
-    return () => { clearTimeout(t); AudioSession.stopAudioSession(); };
+    return () => {
+      clearTimeout(t);
+      AudioSession.stopAudioSession();
+      if (entry && answered.current) updateCall(entry, { ended_at: new Date().toISOString() });
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [peerId, ring, attempt]);
+
+  function peerJoined() {
+    if (answered.current) return;
+    answered.current = true;
+    if (logged.current) updateCall(logged.current, { answered_at: new Date().toISOString() });
+  }
 
   function stop(reason: Ended) {
     if (stopped.current) return;
@@ -76,7 +89,7 @@ export default function Video() {
           onConnected={() => { connected.current = true; }}
           onError={() => !connected.current && stop('failed')}
           onDisconnected={() => !stopped.current && hangUp()}>
-          <InCall name={name} ringing={ring === '1'} onNoAnswer={() => stop('no-answer')} onPeerLeft={hangUp} onHangUp={hangUp} />
+          <InCall name={name} ringing={ring === '1'} onNoAnswer={() => stop('no-answer')} onPeerJoined={peerJoined} onPeerLeft={hangUp} onHangUp={hangUp} />
         </LiveKitRoom>
       ) : (
         <View style={styles.center}><Txt kind="title" color="#FFFFFF">Connecting…</Txt></View>
@@ -85,8 +98,8 @@ export default function Video() {
   );
 }
 
-function InCall({ name, ringing, onNoAnswer, onPeerLeft, onHangUp }: {
-  name?: string; ringing: boolean; onNoAnswer: () => void; onPeerLeft: () => void; onHangUp: () => void;
+function InCall({ name, ringing, onNoAnswer, onPeerJoined, onPeerLeft, onHangUp }: {
+  name?: string; ringing: boolean; onNoAnswer: () => void; onPeerJoined: () => void; onPeerLeft: () => void; onHangUp: () => void;
 }) {
   const { c } = useTheme();
   const room = useRoomContext();
@@ -129,8 +142,10 @@ function InCall({ name, ringing, onNoAnswer, onPeerLeft, onHangUp }: {
   }, [voiceOnly, remotes, localParticipant, camPub]);
 
   useEffect(() => {
-    if (remotes.length) hadPeer.current = true;
-    else if (hadPeer.current) onPeerLeft();
+    if (remotes.length) {
+      hadPeer.current = true;
+      onPeerJoined();
+    } else if (hadPeer.current) onPeerLeft();
     if (remotes.length) return;
     const t = setTimeout(onNoAnswer, RING_MS); // the patient's phone stops ringing at the same time
     return () => clearTimeout(t);

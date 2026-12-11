@@ -3,7 +3,6 @@ import * as Notifications from 'expo-notifications';
 import { router, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import * as TaskManager from 'expo-task-manager';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 
@@ -11,14 +10,7 @@ import { answeredCall } from '@/lib/alarms';
 import { onNotificationAction, PUSH_TASK, registerCallPush, replayCallEvents } from '@/lib/calls';
 import { ThemeProvider, useTheme } from '@/components/theme';
 import { load } from '@/lib/store';
-import { syncPatient } from '@/lib/sync';
-
-const SYNC_TASK = 'medicall-sync';
-// Re-plans the rolling ring window and pulls caregiver changes even if the patient never opens the app.
-TaskManager.defineTask(SYNC_TASK, async () => {
-  if (load('role') === 'patient') await syncPatient();
-  return BackgroundTask.BackgroundTaskResult.Success;
-});
+import { SYNC_TASK, syncPatient } from '@/lib/sync';
 
 Notifications.setNotificationHandler({
   // a ringing video call already has its own full screen (/incoming) while the app is open

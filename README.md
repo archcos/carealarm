@@ -26,7 +26,7 @@ Native modules are required, so **Expo Go will not work**. Use a development bui
 
 **Upgrading a database made before 2026-12-11:** run [supabase/add-medicine-dates.sql](supabase/add-medicine-dates.sql) once in the SQL editor, before using an app built after that date.
 
-**Upgrading a database made before patients could edit medicines:** then run [supabase/add-patient-editing.sql](supabase/add-patient-editing.sql), then [supabase/add-late-taking.sql](supabase/add-late-taking.sql), then [supabase/add-dose-reminders.sql](supabase/add-dose-reminders.sql), once each in the SQL editor, before using the new app.
+**Upgrading a database made before patients could edit medicines:** then run [supabase/add-patient-editing.sql](supabase/add-patient-editing.sql), then [supabase/add-late-taking.sql](supabase/add-late-taking.sql), then [supabase/add-dose-reminders.sql](supabase/add-dose-reminders.sql), then [supabase/add-call-history.sql](supabase/add-call-history.sql), once each in the SQL editor, before using the new app.
 
 Tests: `npm test` checks the scheduling logic. `npm run test:db` runs the schema, row-level security, rate limit and missed-dose alert job against an in-memory Postgres.
 
@@ -111,6 +111,10 @@ Calls use [LiveKit](https://livekit.io). It is open source (Apache 2.0), has an 
    - **Android:** the push wakes the `medicall-call-push` notification task, even when the app was killed. The task reports the call to a **self-managed `ConnectionService`** ([react-native-callkeep](https://github.com/react-native-webrtc/react-native-callkeep)). The app then shows its own ringing UI: a heads-up notification with **Answer** / **Decline** buttons, or the full [incoming-call screen](src/app/incoming.tsx) when the app is open.
    - **iOS:** native code from [plugins/with-calls.js](plugins/with-calls.js) reports the call to **CallKit** the moment the VoIP push arrives. iOS requires this before any JavaScript runs. CallKit shows the system call screen, including on the lock screen.
 4. **Patient answers.** The phone gets its own token for the same room and opens the call screen. If nobody answers within 45 seconds, both phones give up: the caregiver sees "did not answer".
+
+**Call history:** the caregiver's phone writes each call to `public.calls` when it rings, when the patient joins and when it ends. Caregivers see their calls under a patient's **History** tab, patients on **Today** ([call-list.tsx](src/components/call-list.tsx)).
+
+Background tasks are loaded from [index.ts](index.ts), not from a route: expo-router loads routes only when a screen shows, so a closed app would otherwise never ring.
 
 The medicine alarms (`react-native-alarm-scheduler`) are not involved. Reminders and calls ring through separate systems.
 

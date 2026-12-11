@@ -5,6 +5,7 @@ import { Linking, Platform, Share, View } from 'react-native';
 import AlarmScheduler, { type AlarmPermissionResponse } from 'react-native-alarm-scheduler';
 
 import { Calendar } from '@/components/calendar';
+import { CallList } from '@/components/call-list';
 import { DayArc } from '@/components/day-arc';
 import { Greeting } from '@/components/greeting';
 import { MedList } from '@/components/med-list';
@@ -60,6 +61,7 @@ export default function Patient() {
 
   async function fix(action: () => Promise<unknown>) {
     await action();
+    registerCallPush(); // notifications may be allowed now
     await syncAlarms();
     refresh();
   }
@@ -176,6 +178,8 @@ export default function Patient() {
         <Button label="Share my code" icon="share" kind="soft" size="sm" disabled={!code} style={{ alignSelf: 'flex-start' }}
           onPress={() => Share.share({ message: `My CareAlarm code: ${code}` })} />
       </Card>}
+
+      {tab === 'today' && account && <CallList patientId={account} />}
 
       {tab === 'today' && Platform.OS === 'android' && (
         <TextButton label="Reminders stop sometimes? Fix battery settings"

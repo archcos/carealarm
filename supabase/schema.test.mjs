@@ -63,6 +63,18 @@ assert.equal((await as(C, `select voip_token from profiles where id = $1`, [P]))
 assert.equal((await as(X, `update profiles set voip_token = 'x' where id = $1 returning id`, [P])).rows.length, 0);
 assert.equal((await db.query(`select voip_token from profiles where id = $1`, [P])).rows[0].voip_token, 'abc123');
 
+// call history: the caregiver's phone writes it, only the two people on the call read it
+const ring = (uid, pid, cid = uid) => as(uid, `insert into calls (caregiver_id, patient_id) values ($1, $2) returning id`, [cid, pid]);
+const call = (await ring(C, P)).rows[0].id;
+await fails(ring(X, P), /row-level security/); // not linked
+await fails(ring(X, P, C), /row-level security/); // in someone else's name
+await fails(as(C, `update calls set started_at = now()`), /permission denied/);
+await fails(as(C, `delete from calls`), /permission denied/);
+for (const [uid, sees, edits] of [[C, 1, 1], [P, 1, 0], [X, 0, 0]]) {
+  assert.equal((await as(uid, `select * from calls`)).rows.length, sees);
+  assert.equal((await as(uid, `update calls set answered_at = now(), ended_at = now() where id = $1 returning id`, [call])).rows.length, edits);
+}
+
 // patient's phone uploads planned doses; one at an old time that the caregiver has since changed
 await as(P, `insert into doses (medication_id, scheduled_at, patient_id, status) values
   ($1, date_trunc('minute', now() - interval '1 hour'), $2, 'pending'),
@@ -187,7 +199,7 @@ for (let i = 0; i < 10; i++) assert.equal((await as(X, `select link_patient('ZZZ
 await fails(as(X, `select link_patient($1)`, [code]), /Too many tries/);
 // account deletion wipes the patient's rows everywhere
 await as(P, `select delete_me()`);
-for (const t of ['profiles', 'links', 'medications', 'doses'])
+for (const t of ['profiles', 'links', 'medications', 'doses', 'calls'])
   assert.equal((await db.query(`select count(*)::int n from ${t} where ${t === 'profiles' ? 'id' : 'patient_id'} = $1`, [P])).rows[0].n, 0, t);
 assert.equal((await db.query(`select count(*)::int n from profiles`)).rows[0].n, 2); // caregivers untouched
 console.log('schema OK');

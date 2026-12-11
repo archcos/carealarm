@@ -1,8 +1,10 @@
 // Network side. Every function tolerates being offline: the phone keeps ringing from its cache.
+import * as BackgroundTask from 'expo-background-task';
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
+import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 
 import { syncAlarms } from './alarms';
@@ -25,6 +27,13 @@ export async function recordDose(medId: string, doseAt: number, status: 'taken' 
 
 let running: Promise<void> | null = null;
 export const syncPatient = () => (running ??= pullAndPush().catch(console.warn).finally(() => (running = null)));
+
+export const SYNC_TASK = 'medicall-sync';
+// Re-plans the rolling ring window and pulls caregiver changes even if the patient never opens the app.
+TaskManager.defineTask(SYNC_TASK, async () => {
+  if (load('role') === 'patient') await syncPatient();
+  return BackgroundTask.BackgroundTaskResult.Success;
+});
 
 /** Runs `work` with no sync in flight, so one account's medicines are never saved into another's. */
 export async function withoutSync<T>(work: () => Promise<T>): Promise<T> {

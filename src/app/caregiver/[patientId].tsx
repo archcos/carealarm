@@ -3,10 +3,11 @@ import { useCallback, useState } from 'react';
 import { Alert, View } from 'react-native';
 
 import { Calendar } from '@/components/calendar';
+import { CallList } from '@/components/call-list';
 import { EditAccess } from '@/components/edit-access';
 import { MedList } from '@/components/med-list';
 import { useTheme } from '@/components/theme';
-import { Button, Group, IconTile, Row, Screen, Segmented, Txt, type IconName } from '@/components/ui';
+import { Button, Group, IconTile, Row, Screen, Section, Segmented, Txt, type IconName } from '@/components/ui';
 import { formatTaken, type Med } from '@/lib/schedule';
 import { supabase } from '@/lib/supabase';
 
@@ -75,6 +76,8 @@ export default function PatientMeds() {
         </>
       )}
 
+      {tab === 'history' && <CallList patientId={patientId} />}
+      {tab === 'history' && <Section>Medicines</Section>}
       {tab === 'history' && doses?.length === 0 && <Txt muted style={{ marginLeft: 4 }}>No doses in the last 7 days.</Txt>}
       {tab === 'history' && !!doses?.length && (
         <Group>
