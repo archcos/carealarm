@@ -13,6 +13,7 @@ import { AppState, Platform } from 'react-native';
 import RNCallKeep, { CONSTANTS } from 'react-native-callkeep';
 import VoipPushNotification from 'react-native-voip-push-notification';
 
+import { PLANS } from './plan';
 import { load, save, type IncomingCall } from './store';
 import { myId, supabase } from './supabase';
 
@@ -33,24 +34,19 @@ export const setupCalls = () => (ready ??= RNCallKeep.setup({
   },
 }).then(() => Platform.OS === 'android' && RNCallKeep.setAvailable(true)));
 
-/** Caregiver or patient: a LiveKit token for the call with `peerId`. `ring` (caregiver) also rings the patient. */
+/**
+ * Caregiver or patient: a LiveKit token for the call with `peerId`. `ring` (caregiver) also rings the patient and adds
+ * the call to the history as `logId`. `limited` = too many calls today: nothing else is filled in.
+ */
 export async function callToken(peerId: string, ring: boolean) {
-  const { data, error } = await supabase.functions.invoke<{ token: string; url: string; rang: boolean }>(
+  const { data, error } = await supabase.functions.invoke<{ token: string; url: string; rang: boolean; minutes: number; logId?: string; limited?: boolean }>(
     'livekit-token', { body: { peerId, ring } });
   if (error || !data) throw error ?? new Error('no token');
-  return data;
+  return { ...data, minutes: data.minutes ?? PLANS.free.callMinutes }; // a livekit-token from before plans sends no minutes
 }
 
-/** Caregiver: adds a call to the history. A problem here must never stop the call itself. */
-export async function logCall(patient_id: string): Promise<string | undefined> {
-  const { data, error } = await supabase.from('calls').insert({ caregiver_id: await myId(), patient_id }).select('id').single();
-  if (error) console.warn('logCall', error);
-  return data?.id;
-}
-
-export async function updateCall(logged: Promise<string | undefined>, change: { answered_at: string } | { ended_at: string }) {
-  const id = await logged;
-  if (!id) return;
+/** Caregiver: fills in the call history. A problem here must never stop the call itself. */
+export async function updateCall(id: string, change: { answered_at: string } | { ended_at: string }) {
   const { error } = await supabase.from('calls').update(change).eq('id', id);
   if (error) console.warn('updateCall', error);
 }

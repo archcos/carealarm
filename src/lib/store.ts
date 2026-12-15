@@ -23,6 +23,8 @@ type AccountData = {
   lateTaking: LateTaking; // what the caregiver allows; kept here so it works offline
   reminder: Reminder; // how a caregiver's phone says it is medicine time
   call: IncomingCall | null; // the video call ringing right now (patient)
+  premiumUntil: string | null; // caregiver only
+  subscriptions: boolean; // false = the owner turned plans off in Supabase: everybody has Premium
 };
 type Shape = AccountData & {
   me: string | null; // id of the active account
@@ -30,7 +32,7 @@ type Shape = AccountData & {
   look: Look; // colors, text size and shape, for everyone on this phone
   accounts: Account[]; // accounts that can be reopened on this phone without a password
 };
-const accountDefaults: AccountData = { role: null, meds: [], log: {}, outbox: [], alarms: {}, lateTaking: 'now', reminder: 'notification', call: null };
+const accountDefaults: AccountData = { role: null, meds: [], log: {}, outbox: [], alarms: {}, lateTaking: 'now', reminder: 'notification', call: null, premiumUntil: null, subscriptions: true };
 const defaults: Shape = { ...accountDefaults, me: null, setupDone: false, look: DEFAULT_LOOK, accounts: [] };
 
 export const ACCOUNT_KEYS = Object.keys(accountDefaults);

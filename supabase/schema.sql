@@ -17,12 +17,15 @@ create table public.profiles (
   tz text,
   edit_until timestamptz, -- patient only: may add and edit medicines until then; set by set_patient_editing()
   late_taking text not null default 'now' check (late_taking in ('off', 'now', 'any')), -- patient only: may mark a missed dose as taken; set by set_late_taking()
+  premium_until timestamptz, -- caregiver only: Premium until then; nobody can set it from the app
   last_seen timestamptz
 );
 
 create table public.links (
   caregiver_id uuid references public.profiles on delete cascade,
   patient_id uuid references public.profiles on delete cascade,
+  caregiver_title text not null default '' check (length(caregiver_title) <= 30), -- what the patient calls the caregiver; set by set_title()
+  patient_title text not null default '' check (length(patient_title) <= 30), -- what the caregiver calls the patient
   primary key (caregiver_id, patient_id)
 );
 
@@ -62,6 +65,25 @@ language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.links where caregiver_id = auth.uid() and patient_id = p)
 $$;
 
+-- App-wide settings, one row. Change it in the dashboard: Table Editor > settings. No app update needed.
+-- subscriptions on = free and Premium plans. Off = everybody gets the Premium limits and the app hides the plans.
+create table public.settings (
+  id boolean primary key default true check (id), -- allows one row only
+  subscriptions boolean not null default true
+);
+insert into public.settings default values;
+alter table public.settings enable row level security;
+create policy "everyone reads" on public.settings for select using (true);
+revoke all on public.settings from anon, authenticated;
+grant select on public.settings to authenticated;
+
+-- Plans. The numbers here are the real limits; src/lib/plan.ts repeats them for the screens.
+-- Runs with the caller's rights: you can ask about yourself and the people you are linked with.
+create function public.is_premium(p uuid) returns boolean language sql stable set search_path = '' as $$
+  select exists (select 1 from public.settings where not subscriptions)
+    or exists (select 1 from public.profiles where id = p and premium_until > now())
+$$;
+
 alter table public.profiles enable row level security;
 alter table public.links enable row level security;
 alter table public.medications enable row level security;
@@ -74,7 +96,7 @@ create policy "see self, my patients, my caregivers" on public.profiles for sele
 );
 create policy "create own profile" on public.profiles for insert with check (id = auth.uid());
 create policy "update own profile" on public.profiles for update using (id = auth.uid());
--- invite_code, role, edit_until and late_taking are not user-editable
+-- invite_code, role, edit_until, late_taking and premium_until are not user-editable
 revoke insert, update on public.profiles from authenticated, anon;
 grant insert (id, role, name) on public.profiles to authenticated;
 grant update (name, push_token, voip_token, tz, last_seen) on public.profiles to authenticated;
@@ -108,7 +130,17 @@ create policy "caregivers update doses" on public.doses for update using (public
   and exists (select 1 from public.medications m where m.id = medication_id and m.patient_id = doses.patient_id)
 );
 
--- Call history. Written by the caregiver's phone, read by both sides.
+-- Video messages are Premium. One recorded earlier stays when Premium is over.
+create function public.check_video() returns trigger language plpgsql set search_path = '' as $$
+begin
+  if new.video_path is not null and new.video_path is distinct from old.video_path and not public.is_premium(auth.uid()) then
+    raise exception 'Video messages need Premium';
+  end if;
+  return new;
+end $$;
+create trigger check_video before insert or update on public.medications for each row execute function public.check_video();
+
+-- Call history. Rows come from start_call(); the caregiver's phone fills in the times. Read by both sides.
 create table public.calls (
   id uuid primary key default gen_random_uuid(),
   caregiver_id uuid not null references public.profiles on delete cascade,
@@ -118,13 +150,26 @@ create table public.calls (
   ended_at timestamptz
 );
 create index on public.calls (patient_id, started_at desc);
+create index on public.calls (caregiver_id, started_at desc);
 alter table public.calls enable row level security;
 create policy "caregiver and patient read" on public.calls for select using (caregiver_id = auth.uid() or patient_id = auth.uid());
-create policy "caregiver logs own calls" on public.calls for insert
-  with check (caregiver_id = auth.uid() and public.is_caregiver_of(patient_id));
 create policy "caregiver updates own calls" on public.calls for update using (caregiver_id = auth.uid());
 revoke all on public.calls from anon, authenticated;
-grant select, insert (caregiver_id, patient_id), update (answered_at, ended_at) on public.calls to authenticated;
+grant select, update (answered_at, ended_at) on public.calls to authenticated;
+
+-- Caregiver starts a call: adds it to the history and returns its id, or null when they made too many in 24 hours.
+-- Every ring counts, answered or not. The livekit-token Edge Function rings only after this.
+create function public.start_call(patient uuid) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare call_id uuid;
+begin
+  if not public.is_caregiver_of(patient) then raise exception 'Only caregivers can call'; end if;
+  perform 1 from public.profiles where id = auth.uid() for no key update; -- one at a time, so the count holds
+  if (select count(*) from public.calls where caregiver_id = auth.uid() and started_at > now() - interval '24 hours')
+    >= (case when public.is_premium(auth.uid()) then 30 else 10 end) then return null; end if;
+  insert into public.calls (caregiver_id, patient_id) values (auth.uid(), patient) returning id into call_id;
+  return call_id;
+end $$;
 
 -- Live video calls: the LiveKit room of a linked caregiver/patient pair, or null when they are not linked.
 -- Runs with the caller's rights, so the "see my links" policy is the check. The livekit-token Edge Function
@@ -141,15 +186,40 @@ begin
   if not exists (select 1 from public.profiles where id = auth.uid() and role = 'caregiver') then
     raise exception 'Only caregivers can link';
   end if;
+  perform 1 from public.profiles where id = auth.uid() for no key update; -- one at a time, so the counts hold
+  if not public.is_premium(auth.uid()) and (select count(*) from public.links where caregiver_id = auth.uid()) >= 5 then
+    raise exception 'You already care for 5 people, the most on the free plan.';
+  end if;
   if (select count(*) from public.link_attempts where caller = auth.uid() and at > now() - interval '1 hour') >= 10 then
     raise exception 'Too many tries. Wait an hour.';
   end if;
   insert into public.link_attempts (caller) values (auth.uid());
-  select id into pid from public.profiles where invite_code = upper(trim(code)) and role = 'patient';
+  select id into pid from public.profiles where invite_code = upper(trim(code)) and role = 'patient' for no key update;
   if pid is null then return null; end if; -- not raise: that would roll back the attempt and disable the rate limit
+  if (select count(*) from public.links where patient_id = pid and caregiver_id <> auth.uid()) >= 3 then
+    raise exception 'This person already has 3 caregivers. They can remove one on their phone.';
+  end if;
   insert into public.links values (auth.uid(), pid) on conflict do nothing;
   return pid;
 end $$;
+
+-- What I call the person on the other side of a link ("Son", "Grandma"). Each side sets only its own word.
+create function public.set_title(other uuid, title text) returns void
+language sql security definer set search_path = '' as $$
+  update public.links set caregiver_title = trim(title) where patient_id = auth.uid() and caregiver_id = other;
+  update public.links set patient_title = trim(title) where caregiver_id = auth.uid() and patient_id = other;
+$$;
+
+-- A patient who removes a caregiver gets a new code, so the old one does not let them back in.
+create function public.new_code_after_unlink() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if old.patient_id = auth.uid() then
+    update public.profiles set invite_code = public.gen_invite_code() where id = old.patient_id;
+  end if;
+  return null;
+end $$;
+create trigger new_code_after_unlink after delete on public.links for each row execute function public.new_code_after_unlink();
 
 -- Caregiver lets the patient add and edit medicines for this many hours; 0 locks it now. It locks by itself when the time is over.
 create function public.set_patient_editing(patient uuid, for_hours int) returns timestamptz

@@ -6,15 +6,17 @@ import { Alert, Platform, StyleSheet, View } from 'react-native';
 
 import { SchedulePicker } from '@/components/schedule-picker';
 import { Button, Card, Field, Screen, Section, Txt } from '@/components/ui';
+import { plan, PLANS } from '@/lib/plan';
 import { nextDose, type Schedule } from '@/lib/schedule';
 import { load } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { uploadMedia } from '@/lib/sync';
 
-const MAX_SECONDS = 30;
+const VIDEO_SECONDS = 30;
 
 export default function EditMed() {
   const { patientId, medId } = useLocalSearchParams<{ patientId: string; medId?: string }>();
+  const { voiceSeconds, video: canFilm } = plan();
   const [isPatient] = useState(() => load('role') === 'patient'); // a caregiver allowed them to edit for a while
   const [name, setName] = useState('');
   const [dose, setDose] = useState('');
@@ -40,9 +42,9 @@ export default function EditMed() {
     });
   }, [medId]);
 
-  // stop at 30s: reminder sounds must stay short for the patient's download and attention
+  // stop at the plan's limit: reminder sounds must stay short for the patient's download and attention
   useEffect(() => {
-    if (recState.isRecording && recState.durationMillis >= MAX_SECONDS * 1000) stopVoice();
+    if (recState.isRecording && recState.durationMillis >= voiceSeconds * 1000) stopVoice();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recState.durationMillis]);
 
@@ -101,14 +103,16 @@ export default function EditMed() {
 
       {!isPatient && <Section>Reminder message (optional)</Section>}
       {!isPatient && <Card>
-        <Txt muted>The patient hears this at medicine time, instead of the alarm tone. Up to {MAX_SECONDS} seconds. Without one, the phone reads the medicine name aloud.</Txt>
+        <Txt muted>The patient hears this at medicine time, instead of the alarm tone. Voice can be up to {voiceSeconds} seconds{canFilm ? '' : ` (${PLANS.premium.voiceSeconds} with Premium)`}. Without one, the phone reads the medicine name aloud.</Txt>
         {recState.isRecording ? (
           <Button icon="stop" label={`Stop recording (${Math.round(recState.durationMillis / 1000)}s)`} kind="bad" onPress={stopVoice} />
         ) : (
           <Button icon="mic" label={voice || paths.audio_path ? 'Record voice again' : 'Record voice'} kind="soft" onPress={startVoice} />
         )}
         {voice && <Button label="Play my recording" icon="play" kind="soft" onPress={() => { preview.seekTo(0); preview.play(); }} />}
-        <Button icon="video" label={video || paths.video_path ? 'Record video again' : 'Record video'} kind="soft" onPress={() => setFilming(true)} />
+        {canFilm
+          ? <Button icon="video" label={video || paths.video_path ? 'Record video again' : 'Record video'} kind="soft" onPress={() => setFilming(true)} />
+          : <Button icon="lock" label="Record video (Premium)" kind="soft" onPress={() => router.push('/premium')} />}
         {(video || paths.video_path) && <Txt kind="small" muted>The video plays when the patient answers.</Txt>}
       </Card>}
 
@@ -129,7 +133,7 @@ function VideoRecorder({ onDone }: { onDone: (uri?: string) => void }) {
   async function record() {
     setRecording(true);
     // 640x480 at ~1 Mbps: about 4 MB for 30s, small enough for patients on weak mobile data
-    const result = await camera.current?.recordAsync({ maxDuration: MAX_SECONDS, maxFileSize: 8_000_000, codec: Platform.OS === 'ios' ? 'avc1' : undefined });
+    const result = await camera.current?.recordAsync({ maxDuration: VIDEO_SECONDS, maxFileSize: 8_000_000, codec: Platform.OS === 'ios' ? 'avc1' : undefined });
     setRecording(false);
     onDone(result?.uri);
   }
@@ -151,7 +155,7 @@ function VideoRecorder({ onDone }: { onDone: (uri?: string) => void }) {
           <Button label="Stop" icon="stop" kind="bad" onPress={() => camera.current?.stopRecording()} />
         ) : (
           <>
-            <Button icon="record" label={`Record (max ${MAX_SECONDS}s)`} kind="bad" onPress={record} />
+            <Button icon="record" label={`Record (max ${VIDEO_SECONDS}s)`} kind="bad" onPress={record} />
             <Button label="Cancel" kind="soft" onPress={() => onDone()} />
           </>
         )}

@@ -8,8 +8,9 @@ import { useTheme } from '@/components/theme';
 import { Avatar, Button, Field, Group, Hero, Icon, Notice, Row, Screen, Section, Txt } from '@/components/ui';
 import { myId, supabase } from '@/lib/supabase';
 import { registerPush, sync } from '@/lib/sync';
+import { called } from '@/lib/titles';
 
-type Patient = { id: string; name: string; last_seen: string | null };
+type Patient = { id: string; name: string /* with what the caregiver calls them */; last_seen: string | null };
 
 export default function Caregiver() {
   const { c } = useTheme();
@@ -24,9 +25,9 @@ export default function Caregiver() {
     if (!id) return;
     const { data } = await supabase
       .from('links')
-      .select('profiles!links_patient_id_fkey(id, name, last_seen)')
+      .select('patient_title, profiles!links_patient_id_fkey(id, name, last_seen)')
       .eq('caregiver_id', id);
-    if (data) setPatients(data.map((l: any) => l.profiles));
+    if (data) setPatients(data.map((l: any) => ({ ...l.profiles, name: called(l.profiles.name, l.patient_title, '') })));
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -88,7 +89,7 @@ export default function Caregiver() {
 
       {!!patients?.length && (
         <>
-          <Section>My patients</Section>
+          <Section>People I care for</Section>
           <Group>
             {patients.map((p) => (
               <Row key={p.id} left={<Avatar name={p.name || 'Patient'} />} title={p.name || 'Patient'} subtitle={seen(p)}

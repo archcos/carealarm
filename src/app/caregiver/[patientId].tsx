@@ -11,6 +11,7 @@ import { Button, Group, Icon, IconTile, Row, Screen, Section, Segmented, Txt, ty
 import { formatDay, formatTaken, toDay, type Med } from '@/lib/schedule';
 import { supabase } from '@/lib/supabase';
 import { sync } from '@/lib/sync';
+import { called } from '@/lib/titles';
 
 const TABS = { meds: 'Medicines', calendar: 'Calendar', history: 'History' };
 
@@ -18,7 +19,9 @@ type Dose = { medication_id: string; scheduled_at: string; status: 'taken' | 'mi
 
 export default function PatientMeds() {
   const { c } = useTheme();
-  const { patientId, name } = useLocalSearchParams<{ patientId: string; name?: string }>();
+  const { patientId, name: given } = useLocalSearchParams<{ patientId: string; name?: string }>();
+  const [person, setPerson] = useState<{ name: string; title: string }>();
+  const name = person ? called(person.name, person.title, '') : given;
   const [tab, setTab] = useState<keyof typeof TABS>('meds');
   const [meds, setMeds] = useState<Med[]>();
   const [doses, setDoses] = useState<Dose[]>();
@@ -26,6 +29,8 @@ export default function PatientMeds() {
 
   useFocusEffect(useCallback(() => {
     sync(); // back from changing a medicine: move this phone's reminders too
+    supabase.from('links').select('patient_title, profiles!links_patient_id_fkey(name)').eq('patient_id', patientId).maybeSingle()
+      .then(({ data }: { data: any }) => data && setPerson({ name: data.profiles.name, title: data.patient_title }));
     supabase.from('medications').select('*').eq('patient_id', patientId).order('name').then(({ data }) => data && setMeds(data));
     supabase
       .from('doses')
@@ -84,6 +89,12 @@ export default function PatientMeds() {
           {!!meds?.length && <MedList meds={meds} onOpen={(m) => router.push({ pathname: '/caregiver/med', params: { patientId, medId: m.id } })} />}
           {meds?.length === 0 && <Txt muted style={{ marginLeft: 4 }}>No medicines yet. Add the first one.</Txt>}
           <EditAccess patientId={patientId} />
+          {person && (
+            <Group>
+              <Row left={<IconTile name="heart" />} title="What you call them" subtitle={`${person.title || 'For example Mom or Grandpa'}\nChange it, or remove this person`}
+                onPress={() => router.push({ pathname: '/person', params: { id: patientId, name: person.name || 'this person', title: person.title } })} />
+            </Group>
+          )}
         </>
       )}
 

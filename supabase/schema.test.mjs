@@ -63,17 +63,89 @@ assert.equal((await as(C, `select voip_token from profiles where id = $1`, [P]))
 assert.equal((await as(X, `update profiles set voip_token = 'x' where id = $1 returning id`, [P])).rows.length, 0);
 assert.equal((await db.query(`select voip_token from profiles where id = $1`, [P])).rows[0].voip_token, 'abc123');
 
-// call history: the caregiver's phone writes it, only the two people on the call read it
-const ring = (uid, pid, cid = uid) => as(uid, `insert into calls (caregiver_id, patient_id) values ($1, $2) returning id`, [cid, pid]);
-const call = (await ring(C, P)).rows[0].id;
-await fails(ring(X, P), /row-level security/); // not linked
-await fails(ring(X, P, C), /row-level security/); // in someone else's name
+// call history: start_call() adds a row, only the two people on the call read it
+const ring = async (uid, pid) => (await as(uid, `select start_call($1) id`, [pid])).rows[0].id;
+const call = await ring(C, P);
+await fails(ring(X, P), /Only caregivers/); // not linked
+await fails(ring(P, C), /Only caregivers/);
+await fails(as(C, `insert into calls (caregiver_id, patient_id) values ($1, $2)`, [C, P]), /permission denied/); // would skip the limit
 await fails(as(C, `update calls set started_at = now()`), /permission denied/);
 await fails(as(C, `delete from calls`), /permission denied/);
 for (const [uid, sees, edits] of [[C, 1, 1], [P, 1, 0], [X, 0, 0]]) {
   assert.equal((await as(uid, `select * from calls`)).rows.length, sees);
   assert.equal((await as(uid, `update calls set answered_at = now(), ended_at = now() where id = $1 returning id`, [call])).rows.length, edits);
 }
+
+// plans: 10 calls in 24 hours, 30 with Premium, and only the dashboard gives Premium
+const premium = (uid, until) => db.query(`update profiles set premium_until = now() + $2::interval where id = $1`, [uid, until]);
+const pastCalls = (n, ago) => db.query(`insert into calls (caregiver_id, patient_id, started_at) select $1, $2, now() - $4::interval from generate_series(1, $3::int)`, [C, P, n, ago]);
+await fails(as(C, `update profiles set premium_until = now() + interval '1 day' where id = $1`, [C]), /permission denied/);
+await pastCalls(30, '25 hours'); // too old to count
+await pastCalls(8, '1 hour');
+assert.ok(await ring(C, P)); // the 10th
+assert.equal(await ring(C, P), null);
+await premium(C, '1 day');
+assert.equal((await as(P, `select is_premium($1) r`, [C])).rows[0].r, true); // the patient's phone needs the length of the call too
+assert.ok(await ring(C, P));
+await pastCalls(19, '1 hour');
+assert.equal(await ring(C, P), null);
+await db.query(`delete from calls where id <> $1`, [call]);
+
+// video messages are Premium; one recorded before Premium ended stays
+const film = (path) => as(C, `update medications set video_path = $2 where id = $1 returning id`, [med, path]);
+assert.equal((await film('v1')).rows.length, 1);
+await premium(C, '-1 second');
+await fails(film('v2'), /need Premium/);
+await fails(as(C, `insert into medications (patient_id, name, times, video_path) values ($1, 'x', '{08:00}', 'v')`, [P]), /need Premium/);
+assert.equal((await as(C, `update medications set dose = '500mg', video_path = 'v1' where id = $1 returning id`, [med])).rows.length, 1);
+
+// subscriptions turned off in the dashboard: everybody has Premium
+await fails(as(C, `update settings set subscriptions = false`), /permission denied/);
+assert.equal((await as(C, `select subscriptions from settings`)).rows[0].subscriptions, true);
+await db.exec(`update settings set subscriptions = false`);
+assert.equal((await film('v2')).rows.length, 1);
+await db.exec(`update settings set subscriptions = true`);
+await fails(film('v3'), /need Premium/);
+assert.equal((await film(null)).rows.length, 1);
+
+// titles: each side sets only its own word
+const title = (uid, other, word) => as(uid, `select set_title($1, $2)`, [other, word]);
+await title(P, C, ' Daughter ');
+await title(C, P, 'Grandma');
+await title(X, P, 'Hacked');
+await title(X, C, 'Hacked');
+assert.deepEqual((await db.query(`select caregiver_title, patient_title from links`)).rows, [{ caregiver_title: 'Daughter', patient_title: 'Grandma' }]);
+await fails(title(P, C, 'x'.repeat(31)), /check constraint/);
+
+// how many people: 5 patients per caregiver (no limit with Premium), 3 caregivers per patient
+const person = (n) => `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`;
+for (let i = 0; i < 8; i++) {
+  await db.query(`insert into auth.users values ($1)`, [person(i)]);
+  await db.query(`insert into profiles (id, role, invite_code) values ($1, $2, $3)`, [person(i), i < 2 ? 'caregiver' : 'patient', `TEST${String(i).padStart(4, '0')}`]);
+}
+const join = async (uid, c) => (await as(uid, `select link_patient($1) id`, [c])).rows[0].id;
+const testCode = (n) => `TEST${String(n).padStart(4, '0')}`;
+for (const n of [0, 1]) assert.equal(await join(person(n), code), P);
+await fails(join(X, code), /already has 3 caregivers/);
+assert.equal(await join(C, code), P); // already linked: no error
+for (let i = 2; i < 6; i++) assert.equal(await join(C, testCode(i)), person(i));
+await fails(join(C, testCode(6)), /care for 5 people/);
+await premium(C, '1 day');
+assert.equal(await join(C, testCode(6)), person(6));
+await premium(C, '-1 second'); // Premium is over: everyone stays, nobody new
+assert.equal((await as(C, `select * from links`)).rows.length, 6);
+await fails(join(C, testCode(7)), /care for 5 people/);
+
+// removing: a stranger cannot, and a patient who removes a caregiver gets a new code
+const codeNow = async () => (await db.query(`select invite_code from profiles where id = $1`, [P])).rows[0].invite_code;
+assert.equal((await as(X, `delete from links where patient_id = $1 returning 1`, [P])).rows.length, 0);
+assert.equal((await as(person(0), `delete from links where patient_id = $1 returning 1`, [P])).rows.length, 1);
+assert.equal(await codeNow(), code);
+assert.equal((await as(P, `delete from links where caregiver_id = $1 returning 1`, [person(1)])).rows.length, 1);
+assert.notEqual(await codeNow(), code);
+assert.equal(await join(person(1), code), null);
+await db.query(`delete from auth.users where id::text like '%-0000000001__'`);
+assert.equal((await db.query(`select count(*)::int n from links`)).rows[0].n, 1);
 
 // patient's phone uploads planned doses; one at an old time that the caregiver has since changed
 await as(P, `insert into doses (medication_id, scheduled_at, patient_id, status) values

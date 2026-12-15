@@ -40,6 +40,7 @@ const icons = {
   share: icon('square.and.arrow.up', 'share'),
   skip: icon('forward.fill', 'skip_next'),
   snooze: icon('zzz', 'snooze'),
+  star: icon('star.fill', 'star'),
   stop: icon('stop.fill', 'stop'),
   sun: icon('sun.max.fill', 'light_mode'),
   trash: icon('trash.fill', 'delete'),

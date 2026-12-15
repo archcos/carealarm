@@ -28,12 +28,20 @@ Deno.serve(async (req) => {
   const { data: me } = await db.from('profiles').select('name').eq('id', user.id).single();
   const at = new AccessToken(env('LIVEKIT_API_KEY'), env('LIVEKIT_API_SECRET'), { identity: user.id, name: me?.name ?? '', ttl: '10m' });
   at.addGrant({ roomJoin: true, room, canPublish: true, canSubscribe: true });
-  const res = { token: await at.toJwt(), url: env('LIVEKIT_URL'), rang: false };
+  const caregiver = room.split('_')[1]; // call_<caregiver>_<patient>: the caregiver's plan sets the length for both
+  const { data: premium } = await db.rpc('is_premium', { p: caregiver });
+  const res = { token: await at.toJwt(), url: env('LIVEKIT_URL'), rang: false, minutes: premium ? 30 : 5, logId: undefined as string | undefined };
 
   // only the caregiver side rings; the patient asks for a token when it answers
-  if (ring && room.startsWith(`call_${user.id}_`)) {
+  if (ring && caregiver === user.id) {
+    const { data: logId, error: startError } = await db.rpc('start_call', { patient: peerId });
+    if (startError) return json({ error: 'could not start the call' }, 500);
+    if (!logId) return json({ limited: true, rang: false });
+    res.logId = logId;
+    const { data: link } = await db.from('links').select('caregiver_title').eq('caregiver_id', user.id).eq('patient_id', peerId).single();
+    const callerName = me?.name && link?.caregiver_title ? `${me.name} (${link.caregiver_title})` : me?.name || link?.caregiver_title || 'Your caregiver';
     const { data: p } = await db.from('profiles').select('push_token, voip_token').eq('id', peerId).single();
-    const call: Call = { type: 'call', callId: crypto.randomUUID(), callerId: user.id, callerName: me?.name || 'Your caregiver' };
+    const call: Call = { type: 'call', callId: crypto.randomUUID(), callerId: user.id, callerName };
     const sent = await Promise.allSettled([
       p?.push_token ? expoPush(p.push_token, call) : false,
       p?.voip_token ? voipPush(p.voip_token, call) : false,

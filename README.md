@@ -28,7 +28,29 @@ Native modules are required, so **Expo Go will not work**. Use a development bui
 
 **Upgrading a database made before patients could edit medicines:** then run [supabase/add-patient-editing.sql](supabase/add-patient-editing.sql), then [supabase/add-late-taking.sql](supabase/add-late-taking.sql), then [supabase/add-dose-reminders.sql](supabase/add-dose-reminders.sql), then [supabase/add-call-history.sql](supabase/add-call-history.sql), once each in the SQL editor, before using the new app.
 
+**Upgrading a database made before plans and limits:** then run [supabase/add-plans.sql](supabase/add-plans.sql) once, then deploy the `livekit-token` function again (see [Phase 2](#phase-2-live-video-calls)), and only then install the new app. After the SQL runs, video calls made with the old function still work but are not added to the call history.
+
 Tests: `npm test` checks the scheduling logic. `npm run test:db` runs the schema, row-level security, rate limit and missed-dose alert job against an in-memory Postgres.
+
+## Plans and limits
+
+| | Free | Premium |
+| --- | --- | --- |
+| Length of a video call | 5 minutes | 30 minutes |
+| Video calls a caregiver can start in 24 hours (every ring counts) | 10 | 30 |
+| Video message for a medicine | no | up to 30 seconds |
+| Voice message for a medicine | up to 15 seconds | up to 30 seconds |
+| Patients per caregiver | 5 | no limit |
+| Caregivers per patient | 3 | 3 |
+
+The plan belongs to the caregiver. Reminders, alerts and syncing have no limit. When Premium ends, people and recordings already added stay.
+
+- **Turn subscriptions on or off for everybody:** in Supabase, Table Editor → `settings` → `subscriptions`. Off gives everybody the Premium column and hides Premium in the app. Server limits change at once; phones follow at their next sync.
+- **Give one caregiver Premium:** Table Editor → `profiles` → set `premium_until` to a future date. Nothing in the app sells Premium yet. Selling it needs in-app purchases from Google and Apple.
+- **Change a number:** edit it in [supabase/schema.sql](supabase/schema.sql) (and run the changed function in the SQL editor) or [livekit-token](supabase/functions/livekit-token/index.ts) for the call length, and in [src/lib/plan.ts](src/lib/plan.ts), which the screens use.
+- The length of a voice message is checked only by the app. Everything else is checked by the server, except that a call is ended by the phones.
+
+Each side chooses what it calls the other ("Son", "Grandma") and can remove them: patients under **My caregivers**, caregivers at the bottom of the person's **Medicines** tab. When a patient removes a caregiver, the patient's code changes.
 
 ## Appearance
 
@@ -113,7 +135,9 @@ Calls use [LiveKit](https://livekit.io). It is open source (Apache 2.0), has an 
    - **iOS:** native code from [plugins/with-calls.js](plugins/with-calls.js) reports the call to **CallKit** the moment the VoIP push arrives. iOS requires this before any JavaScript runs. CallKit shows the system call screen, including on the lock screen.
 4. **Patient answers.** The phone gets its own token for the same room and opens the call screen. If nobody answers within 45 seconds, both phones give up: the caregiver sees "did not answer".
 
-**Call history:** the caregiver's phone writes each call to `public.calls` when it rings, when the patient joins and when it ends. Caregivers see their calls under a patient's **History** tab, patients on **Today** ([call-list.tsx](src/components/call-list.tsx)).
+**Time limit:** a call ends by itself 5 minutes after the second person joins, or 30 minutes if the caregiver has Premium. `livekit-token` sends the length to both phones. Both phones show "Less than 1 minute left" for the last minute. Android pauses the timer while the app is in the background; if both phones are in the background, the call ends when one is reopened.
+
+**Call history:** `start_call()` adds each call to `public.calls` before it rings, and refuses when the caregiver reached the daily limit. The caregiver's phone fills in when the patient joined and when the call ended. Caregivers see their calls under a patient's **History** tab, patients on **Today** ([call-list.tsx](src/components/call-list.tsx)).
 
 Background tasks are loaded from [index.ts](index.ts), not from a route: expo-router loads routes only when a screen shows, so a closed app would otherwise never ring.
 
@@ -121,7 +145,7 @@ The medicine alarms (`react-native-alarm-scheduler`) are not involved. Reminders
 
 ### Weak-network fallback
 
-- Both phones join with the camera on.
+- Both phones join with the camera on, sending 540p video.
 - If this phone's `ConnectionQuality` stays `Poor` (or `Lost`) for **more than 5 seconds**, it unpublishes its camera and stops receiving the other camera. Audio keeps going, and the screen says "Weak signal: voice only". One button, **Turn video back on**, restores video.
 - If the room is not connected within **15 seconds** (token request included), the call stops. On the patient's phone, the cached recorded video of the medicine that is due (or next) plays from the phone, with no data needed. This is `LocalMed.videoUri` from the normal sync; see `fallbackMed()` in [src/lib/schedule.ts](src/lib/schedule.ts). The caregiver gets **Try again**.
 
@@ -146,7 +170,7 @@ If you already ran an older `schema.sql`, add the new pieces by hand: the `voip_
 
 ### Cost
 
-- **LiveKit Cloud "Build" plan:** $0 with 5,000 WebRTC participant-minutes per month, as listed on [livekit.com/pricing](https://livekit.com/pricing) (verify before launch). A 10-minute 1:1 call uses 20 participant-minutes, so that is about 250 such calls a month. On the free plan the allowance is a hard cap, so there are no surprise bills.
+- **LiveKit Cloud "Build" plan:** $0 with 5,000 WebRTC participant-minutes per month, as listed on [livekit.com/pricing](https://livekit.com/pricing) (verify before launch). A full 5-minute 1:1 call uses 10 participant-minutes, so that is about 500 such calls a month. A 30-minute Premium call uses 60, so about 80 a month. On the free plan the allowance is a hard cap, so there are no surprise bills.
 - **Past that:** self-host the open-source LiveKit server on a small VPS in Singapore (lowest latency to the Philippines, roughly $5–10/month) with unlimited minutes. Point `LIVEKIT_URL` and the keys at it; nothing in the app changes.
 - **Pushes:** Expo push and APNs are free.
 
@@ -172,7 +196,6 @@ If you already ran an older `schema.sql`, add the new pieces by hand: the `voip_
 
 - **Android ringing is a heads-up notification**, not a full-screen lock-screen takeover. Its sound plays once (see the `shortcut:` comment in `calls.ts`). A looping full-screen `CallStyle` notification needs a small native module, because `expo-notifications` has no full-screen intent.
 - If the caregiver hangs up before the patient answers, the patient's phone keeps ringing until its 45-second timeout. There is no cancel push yet.
-- The function does not rate-limit rings. Only linked caregivers can ring a patient.
 - Untested on real devices: the iOS PushKit plugin code compiles only on a Mac/EAS build, and CallKit and VoIP pushes need a physical iPhone.
 
 ## Known limits

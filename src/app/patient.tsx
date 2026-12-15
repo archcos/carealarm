@@ -10,7 +10,7 @@ import { Greeting } from '@/components/greeting';
 import { MedList } from '@/components/med-list';
 import { SaveAccount } from '@/components/save-account';
 import { useTheme } from '@/components/theme';
-import { Button, Card, Group, Hero, IconTile, Notice, Row, Screen, Section, Segmented, TextButton, Txt, type IconName } from '@/components/ui';
+import { Avatar, Button, Card, Group, Hero, IconTile, Notice, Row, Screen, Section, Segmented, TextButton, Txt, type IconName } from '@/components/ui';
 import { syncAlarms } from '@/lib/alarms';
 import { registerCallPush } from '@/lib/calls';
 import { allowAlarms, allowNotifications } from '@/lib/permissions';
@@ -18,6 +18,7 @@ import { DUE_WINDOW_MIN, dueDoses, formatDay, formatMoment, nextDose, toDay, tod
 import { load, save } from '@/lib/store';
 import { myId, supabase } from '@/lib/supabase';
 import { sync } from '@/lib/sync';
+import { called } from '@/lib/titles';
 
 const TABS = { today: 'Today', calendar: 'Calendar', meds: 'Medicines' };
 const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -35,7 +36,7 @@ export default function Patient() {
   const [{ now, meds, log, account, lateTaking }, setLocal] = useState(snapshot);
   const [tab, setTab] = useState<keyof typeof TABS>('today');
   const [perm, setPerm] = useState<AlarmPermissionResponse>();
-  const [me, setMe] = useState<{ invite_code: string; edit_until: string | null; caregivers: string[] }>();
+  const [me, setMe] = useState<{ invite_code: string; edit_until: string | null; caregivers: { id: string; name: string; title: string }[] }>();
 
   const refresh = useCallback(async () => {
     setLocal(snapshot());
@@ -44,12 +45,12 @@ export default function Patient() {
     if (!id) return;
     const [{ data: p }, { data: links }] = await Promise.all([
       supabase.from('profiles').select('invite_code, edit_until, late_taking').eq('id', id).single(),
-      supabase.from('links').select('profiles!links_caregiver_id_fkey(name)').eq('patient_id', id),
+      supabase.from('links').select('caregiver_id, caregiver_title, profiles!links_caregiver_id_fkey(name)').eq('patient_id', id),
     ]);
     if (!p) return;
     save('lateTaking', p.late_taking);
     setLocal(snapshot());
-    setMe({ ...p, caregivers: (links ?? []).map((l: any) => l.profiles?.name) });
+    setMe({ ...p, caregivers: (links ?? []).map((l: any) => ({ id: l.caregiver_id, name: l.profiles?.name || 'Your caregiver', title: l.caregiver_title })) });
   }, []);
 
   useFocusEffect(useCallback(() => { sync()?.then(refresh); refresh(); }, [refresh]));
@@ -163,8 +164,16 @@ export default function Patient() {
       )}
 
       {tab === 'today' && <Section>My caregivers</Section>}
+      {tab === 'today' && caregivers.length > 0 && (
+        <Group>
+          {caregivers.map((g) => (
+            <Row key={g.id} left={<Avatar name={g.name} />} title={called(g.name, g.title, '')} subtitle={g.title ? undefined : 'Tap to add Son, Mother, …'}
+              onPress={() => router.push({ pathname: '/person', params: g })} />
+          ))}
+        </Group>
+      )}
       {tab === 'today' && <Card>
-        <Txt>{caregivers.length ? caregivers.join(', ') : 'Nobody yet. Share this code to connect.'}</Txt>
+        <Txt>{caregivers.length ? 'Share this code to add another caregiver. You can have up to 3.' : 'Nobody yet. Share this code to connect.'}</Txt>
         <View style={{ flexDirection: 'row', gap: 5 }} accessible accessibilityLabel={`Your code: ${code ? code.split('').join(' ') : 'loading'}`}>
           {(code ?? '········').split('').map((ch, i) => (
             <View key={i} style={{ flex: 1, height: 42, borderRadius: Math.min(r.tile, 10), borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: c.tint }}>
@@ -176,7 +185,7 @@ export default function Patient() {
           onPress={() => Share.share({ message: `My CareAlarm code: ${code}` })} />
       </Card>}
 
-      {tab === 'today' && account && <CallList patientId={account} />}
+      {tab === 'today' && account && <CallList patientId={account} names={Object.fromEntries(caregivers.map((g) => [g.id, called(g.name, g.title, '')]))} />}
 
       {tab === 'today' && Platform.OS === 'android' && (
         <TextButton label="Reminders stop sometimes? Fix battery settings"

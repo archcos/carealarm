@@ -9,6 +9,7 @@ import { SaveAccount } from '@/components/save-account';
 import { useTheme } from '@/components/theme';
 import { Group, Hero, IconTile, Row, Screen, Section, TextButton, Txt } from '@/components/ui';
 import { logOut } from '@/lib/accounts';
+import { isPremium } from '@/lib/plan';
 import { load, type Account } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 
@@ -69,6 +70,7 @@ export default function AccountScreen() {
 
       <Group>
         <Row left={<IconTile name="palette" />} title="Appearance" subtitle="Colors, color vision and text size" onPress={() => router.push('/appearance')} />
+        {role === 'caregiver' && load('subscriptions') && <Row left={<IconTile name="star" />} title="Premium" subtitle={isPremium() ? 'You have Premium' : 'You have the free plan. See what Premium adds'} onPress={() => router.push('/premium')} />}
       </Group>
 
       {role === 'caregiver' && <ReminderChoice />}

@@ -48,7 +48,7 @@ export async function pullAndPush() {
   await syncAlarms(); // from cache first, in case the network part hangs on weak data
   const id = await myId();
   if (!id) return;
-  if (load('role') === 'caregiver') return pullForCaregiver();
+  if (load('role') === 'caregiver') return pullForCaregiver(id);
   const { data: meds, error } = await supabase.from('medications').select('*').eq('patient_id', id).order('name');
   if (error) return; // offline: keep the cached schedule
 
@@ -97,7 +97,13 @@ export async function pullAndPush() {
 
 /** Caregiver: their patients' medicines, for this phone's own medicine-time reminders. */
 // shortcut: rings at this phone's clock time; use the patient's profiles.tz if caregivers live in another time zone
-async function pullForCaregiver() {
+async function pullForCaregiver(id: string) {
+  const [{ data: me }, { data: settings }] = await Promise.all([
+    supabase.from('profiles').select('premium_until').eq('id', id).single(),
+    supabase.from('settings').select('subscriptions').single(),
+  ]);
+  if (me) save('premiumUntil', me.premium_until);
+  if (settings) save('subscriptions', settings.subscriptions);
   const { data, error } = await supabase.from('medications').select('*, profiles!medications_patient_id_fkey(name)').order('name');
   if (error) return; // offline: keep the cached schedule
   save('meds', data.map(({ profiles, ...med }) => ({ ...med, patientName: profiles?.name || 'your patient' })));
