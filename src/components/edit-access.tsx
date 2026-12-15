@@ -24,6 +24,7 @@ export function EditAccess({ patientId }: { patientId: string }) {
   const [late, setLate] = useState<LateTaking>('now');
   const [unit, setUnit] = useState<Unit>('days');
   const [count, setCount] = useState(1);
+  const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useFocusEffect(useCallback(() => {
@@ -44,6 +45,7 @@ export function EditAccess({ patientId }: { patientId: string }) {
     setBusy(false);
     if (error) return Alert.alert('Not saved', 'Check your internet and try again.');
     setUntil(data);
+    setChoosing(false);
   }
 
   async function allowLate(mode: LateTaking) {
@@ -58,9 +60,11 @@ export function EditAccess({ patientId }: { patientId: string }) {
     <>
     <Card>
       <Row left={<IconTile name={until ? 'unlock' : 'lock'} />} title={until ? 'Patient can edit medicines' : 'Medicines are locked'}
-        subtitle={until ? `Locks by itself on ${formatMoment(until)}` : 'The patient cannot add or change them. You can allow it for a while.'} />
+        subtitle={until ? `Locks by itself on ${formatMoment(until)}` : 'The patient cannot add or change them.'} />
       {until ? (
         <Button label="Lock now" icon="lock" kind="soft" disabled={busy} onPress={() => allow(0)} />
+      ) : !choosing ? (
+        <Button label="Allow editing for a while" icon="unlock" kind="soft" onPress={() => setChoosing(true)} />
       ) : (
         <>
           <Segmented options={UNITS} value={unit} onChange={(u) => { setUnit(u); setCount(Math.min(count, MAX[u])); }} />

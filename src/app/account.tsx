@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, Linking, Platform, View } from 'react-native';
 
 import { AccountList, roleName, useLeave } from '@/components/account-list';
 import { Permissions } from '@/components/permissions';
@@ -78,6 +78,10 @@ export default function AccountScreen() {
       <Section>Permissions</Section>
       {/* a caregiver's alarms are optional: ReminderChoice asks when they are chosen */}
       <Permissions alarms={role === 'patient'} calls />
+      {role === 'patient' && Platform.OS === 'android' && (
+        <TextButton label="Reminders stop sometimes? Fix battery settings"
+          onPress={() => Linking.sendIntent('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS')} />
+      )}
 
       <Section>Accounts</Section>
       {others.length > 0 && <AccountList accounts={others} />}

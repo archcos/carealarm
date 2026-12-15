@@ -16,6 +16,7 @@ export default function Caregiver() {
   const { c } = useTheme();
   const [patients, setPatients] = useState<Patient[]>();
   const [code, setCode] = useState('');
+  const [adding, setAdding] = useState(false);
   const [alerts, setAlerts] = useState<'on' | 'off' | 'failed'>('on');
   const [checking, setChecking] = useState(false);
 
@@ -62,6 +63,7 @@ export default function Caregiver() {
     const { data, error } = await supabase.rpc('link_patient', { code });
     if (error || !data) return Alert.alert('Could not add', error?.message ?? "Code not found. Check the code on the patient's phone.");
     setCode('');
+    setAdding(false);
     load();
   }
 
@@ -99,13 +101,17 @@ export default function Caregiver() {
         </>
       )}
 
-      <Section>Add a patient</Section>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <Field label="Code from their phone" value={code} onChangeText={(t) => setCode(t.toUpperCase())} autoCapitalize="characters" autoCorrect={false} maxLength={8} placeholder="e.g. ABCD2345" />
-        </View>
-        <Button label="Add" icon="add" disabled={code.length !== 8} onPress={link} />
-      </View>
+      {patients?.length === 0 || adding ? (
+        <>
+          <Section>Add a patient</Section>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Field label="Code from their phone" value={code} onChangeText={(t) => setCode(t.toUpperCase())} autoCapitalize="characters" autoCorrect={false} maxLength={8} placeholder="e.g. ABCD2345" />
+            </View>
+            <Button label="Add" icon="add" disabled={code.length !== 8} onPress={link} />
+          </View>
+        </>
+      ) : <Button label="Add a patient" icon="add" kind="soft" onPress={() => setAdding(true)} />}
     </Screen>
   );
 }

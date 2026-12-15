@@ -9,9 +9,9 @@ import { supabase } from '@/lib/supabase';
 
 const clock = (at: number | string) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-/** A month of medicine: taken, missed, not yet or skipped. Tap a day for its doses. `onSkip` (caregiver) lets a coming day be skipped. `onTake` gives what tapping an unconfirmed dose does, if anything. */
-export function Calendar({ patientId, meds, log = {}, onSkip, onTake }: {
-  patientId: string; meds: Med[]; log?: DoseLog; onSkip?: (med: Med, day: string, skip: boolean) => void;
+/** A month of medicine: taken, missed, not yet or skipped. Tap a day for its doses. `todayOnly` shows just today's, without skipping. `onSkip` (caregiver) lets a coming day be skipped. `onTake` gives what marking an unconfirmed dose as taken does, if that is allowed. */
+export function Calendar({ patientId, meds, log = {}, todayOnly, onSkip, onTake }: {
+  patientId: string; meds: Med[]; log?: DoseLog; todayOnly?: boolean; onSkip?: (med: Med, day: string, skip: boolean) => void;
   onTake?: (med: Med, doseAt: number) => (() => void) | undefined;
 }) {
   const { c, r } = useTheme();
@@ -71,7 +71,7 @@ export function Calendar({ patientId, meds, log = {}, onSkip, onTake }: {
 
   return (
     <>
-      <Card>
+      {!todayOnly && <Card>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           {arrow('back', 'Previous month', -1)}
           <Txt kind="heading" accessibilityLiveRegion="polite">{month.toLocaleDateString([], { month: 'long', year: 'numeric' })}</Txt>
@@ -100,7 +100,7 @@ export function Calendar({ patientId, meds, log = {}, onSkip, onTake }: {
             <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}><Icon name={icon} size={14} color={color} /><Txt kind="small" muted>{label}</Txt></View>
           ))}
         </View>
-      </Card>
+      </Card>}
 
       {pickedDate && <Txt kind="label" muted style={{ marginLeft: 4 }}>{formatDay(picked)}{doses.length ? '' : ' · No medicine'}</Txt>}
       {doses.length > 0 && (
@@ -108,8 +108,9 @@ export function Calendar({ patientId, meds, log = {}, onSkip, onTake }: {
           {doses.map(({ med, doseAt, state, actedAt }) => {
             const take = state === 'missed' || state === 'waiting' ? onTake?.(med, doseAt) : undefined;
             return <Row key={med.id + doseAt} left={<IconTile name={look[state][0]} color={look[state][2]} />} title={`${med.name} ${med.dose}`.trim()}
-              subtitle={`${clock(doseAt)} · ${look[state][1]}${state === 'taken' && actedAt ? ` at ${formatTaken(actedAt, doseAt)}` : ''}${take ? ' · Tap to mark as taken' : ''}`} onPress={take}
-              right={onSkip && picked >= today && (state === 'skipped' || state === 'later' || state === 'waiting')
+              subtitle={`${clock(doseAt)} · ${look[state][1]}${state === 'taken' && actedAt ? ` at ${formatTaken(actedAt, doseAt)}` : ''}`}
+              right={take ? <Button size="sm" label={onSkip ? 'Mark taken' : 'I took it'} onPress={take} />
+                : onSkip && !todayOnly && picked >= today && (state === 'skipped' || state === 'later')
                 ? <Button size="sm" kind="soft" label={state === 'skipped' ? 'Undo skip' : 'Skip day'} onPress={() => skip(med, state !== 'skipped')} /> : undefined} />;
           })}
         </Group>

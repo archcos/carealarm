@@ -85,7 +85,7 @@ function Screens() {
       <Stack.Screen name="premium" options={{ title: 'Premium' }} />
       <Stack.Screen name="took" options={{ title: 'Mark as taken' }} />
       <Stack.Screen name="caregiver/index" options={{ headerShown: false, title: 'People I care for' }} />
-      <Stack.Screen name="caregiver/[patientId]" options={{ title: 'Medicines' }} />
+      <Stack.Screen name="caregiver/[patientId]" options={{ title: 'Patient' }} />
       <Stack.Screen name="caregiver/med" options={{ title: 'Medicine' }} />
     </Stack>
     </>

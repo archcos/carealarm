@@ -4,8 +4,8 @@ import { StatusBar } from 'expo-status-bar';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import semiBold from 'expo-symbols/androidWeights/semiBold';
 import { Children, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
-import Animated from 'react-native-reanimated';
+import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import Animated, { cubicBezier, FadeIn, LayoutAnimationConfig, useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/components/theme';
@@ -24,19 +24,21 @@ const icons = {
   chevron: icon('chevron.right', 'chevron_right'),
   clock: icon('clock.fill', 'schedule'),
   cross: icon('xmark', 'close'),
-  down: icon('chevron.down', 'expand_more'),
   flip: icon('arrow.triangle.2.circlepath.camera.fill', 'cameraswitch'),
   hangUp: icon('phone.down.fill', 'call_end'),
   heart: icon('heart.fill', 'favorite'),
+  home: icon('house.fill', 'home'),
   lock: icon('lock.fill', 'lock'),
   logOut: icon('rectangle.portrait.and.arrow.right', 'logout'),
   mic: icon('mic.fill', 'mic'),
   micOff: icon('mic.slash.fill', 'mic_off'),
   moon: icon('moon.fill', 'bedtime'),
   palette: icon('paintpalette.fill', 'palette'),
+  people: icon('person.2.fill', 'group'),
   pill: icon('pills.fill', 'medication'),
   play: icon('play.fill', 'play_arrow'),
   record: icon('record.circle', 'radio_button_checked'),
+  settings: icon('slider.horizontal.3', 'tune'),
   share: icon('square.and.arrow.up', 'share'),
   skip: icon('forward.fill', 'skip_next'),
   snooze: icon('zzz', 'snooze'),
@@ -45,7 +47,6 @@ const icons = {
   sun: icon('sun.max.fill', 'light_mode'),
   trash: icon('trash.fill', 'delete'),
   unlock: icon('lock.open.fill', 'lock_open'),
-  up: icon('chevron.up', 'expand_less'),
   video: icon('video.fill', 'videocam'),
   warning: icon('exclamationmark.triangle.fill', 'warning'),
 };
@@ -76,16 +77,19 @@ export function Txt({ kind = 'body', color, muted, center, style, ...props }: Te
   );
 }
 
-export function Screen({ children, top, footer }: { children: ReactNode; top?: boolean; footer?: ReactNode }) {
+/** `page`: which tab of a TabBar `footer` is shown; another one fades in, at the top again. */
+export function Screen({ children, top, footer, page }: { children: ReactNode; top?: boolean; footer?: ReactNode; page?: string }) {
   const { c } = useTheme();
   const header = useHeaderHeight();
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }} edges={top ? ['top', 'bottom', 'left', 'right'] : ['bottom', 'left', 'right']}>
       <KeyboardAvoidingView style={{ flex: 1 }} enabled={Platform.OS === 'android'} behavior="padding" keyboardVerticalOffset={header}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-          {children}
-        </ScrollView>
-        {footer && <View style={styles.footer}>{footer}</View>}
+        <LayoutAnimationConfig skipEntering>{/* only a change of tab fades, not the screen itself */}
+          <Animated.ScrollView key={page} entering={FadeIn.duration(220)} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+            {children}
+          </Animated.ScrollView>
+        </LayoutAnimationConfig>
+        {footer && (page ? footer : <View style={styles.footer}>{footer}</View>)}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -182,14 +186,15 @@ export function Group({ children }: { children: ReactNode }) {
 }
 
 /** One line of a Group. Tappable (with a chevron) when it has onPress. */
-export function Row({ left, title, subtitle, right, color, onPress, disabled, role = 'button', checked, expanded }: {
-  left?: ReactNode; title: string; subtitle?: string; right?: ReactNode; color?: string; onPress?: () => void; disabled?: boolean; role?: 'button' | 'radio'; checked?: boolean; expanded?: boolean;
+export function Row({ left, title, subtitle, right, color, onPress, disabled, role = 'button', checked }: {
+  left?: ReactNode; title: string; subtitle?: string; right?: ReactNode; color?: string; onPress?: () => void; disabled?: boolean; role?: 'button' | 'radio'; checked?: boolean;
 }) {
   const { c } = useTheme();
   return (
     <Pressable
+      accessible={!!onPress || !right} // otherwise VoiceOver cannot reach a button in `right`
       accessibilityRole={onPress ? role : undefined}
-      accessibilityState={{ disabled, checked, expanded }}
+      accessibilityState={{ disabled, checked }}
       disabled={disabled || !onPress}
       onPress={onPress}
       style={({ pressed }) => [styles.row, { opacity: disabled ? 0.45 : pressed ? 0.6 : 1 }]}>
@@ -274,6 +279,40 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
   );
 }
 
+const GLIDE = cubicBezier(0.32, 0.72, 0, 1);
+
+/** The main parts of a screen, along the bottom: pass it as the `footer` of Screen. A soft marker glides to the open one. */
+export function TabBar<T extends string>({ tabs, value, onChange }: { tabs: Record<T, readonly [IconName, string]>; value: T; onChange: (v: T) => void }) {
+  const { c, r, fs, font } = useTheme();
+  const still = useReducedMotion();
+  const keys = Object.keys(tabs) as T[];
+  const glide = (property: 'transform' | 'opacity' | 'color', ms: number) => ({ transitionProperty: property, transitionDuration: still ? 0 : ms, transitionTimingFunction: GLIDE }) as unknown as ViewStyle; // React Native's types only know curves by name
+  return (
+    <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.line }}>
+      <View accessibilityRole="tablist" style={styles.tabs}>
+        <Animated.View pointerEvents="none" style={{ ...styles.marker, width: `${100 / keys.length}%`, transform: [{ translateX: `${keys.indexOf(value) * 100}%` }], ...glide('transform', 320) }}>
+          <View style={{ width: 60, height: 32, borderRadius: r.control, borderCurve: 'continuous', backgroundColor: c.primary + '24' }} />
+        </Animated.View>
+        {keys.map((k) => {
+          const on = k === value;
+          const [name, label] = tabs[k];
+          return (
+            <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(k)} style={styles.tab}>
+              <View style={{ height: 32, justifyContent: 'center' }}>
+                <Icon name={name} size={24} color={c.muted} />
+                <Animated.View style={{ ...styles.tabIcon, opacity: on ? 1 : 0, ...glide('opacity', 200) }}><Icon name={name} size={24} /></Animated.View>
+              </View>
+              {/* four words must fit next to each other, so they grow less than other text */}
+              <Animated.Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2}
+                style={{ fontSize: Math.min(fs(12), 14), color: on ? c.primary : c.muted, textAlign: 'center', ...font(600), ...glide('color', 200) }}>{label}</Animated.Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 /** A number with a minus and a plus button. `label` says it in words. */
 export function Stepper({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
   return (
@@ -324,5 +363,9 @@ const styles = StyleSheet.create({
   hero: { overflow: 'hidden', borderCurve: 'continuous', padding: 20, gap: 6 },
   segmented: { flexDirection: 'row', padding: 3, borderCurve: 'continuous' },
   segment: { flex: 1, minHeight: 38, justifyContent: 'center', paddingHorizontal: 4, borderCurve: 'continuous' },
+  tabs: { flexDirection: 'row', width: '100%', maxWidth: 560, alignSelf: 'center' },
+  tab: { flex: 1, alignItems: 'center', gap: 3, paddingTop: 8, paddingBottom: 6 },
+  tabIcon: { position: 'absolute', inset: 0, justifyContent: 'center' },
+  marker: { position: 'absolute', top: 8, left: 0, alignItems: 'center' },
   notice: { flexDirection: 'row', gap: 12, padding: 14, borderCurve: 'continuous' },
 });
