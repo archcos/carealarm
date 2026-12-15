@@ -1,4 +1,3 @@
-import * as Notifications from 'expo-notifications';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Linking, Platform, Share, View } from 'react-native';
@@ -14,6 +13,7 @@ import { useTheme } from '@/components/theme';
 import { Button, Card, Group, Hero, IconTile, Notice, Row, Screen, Section, Segmented, TextButton, Txt, type IconName } from '@/components/ui';
 import { syncAlarms } from '@/lib/alarms';
 import { registerCallPush } from '@/lib/calls';
+import { allowAlarms, allowNotifications } from '@/lib/permissions';
 import { DUE_WINDOW_MIN, dueDoses, formatDay, formatMoment, nextDose, toDay, todayDoses, type Med } from '@/lib/schedule';
 import { load, save } from '@/lib/store';
 import { myId, supabase } from '@/lib/supabase';
@@ -92,19 +92,16 @@ export default function Patient() {
       <Greeting />
       <SaveAccount />
       {perm && perm.status !== 'unavailable' && !perm.canScheduleExactAlarms && (
-        <Notice text="Reminders cannot ring yet." button="Allow alarms" onPress={() => fix(async () => {
-          // once denied, iOS/Android won't prompt again: send them to Settings
-          if (!(await AlarmScheduler.requestPermissionsAsync()).canScheduleExactAlarms) await AlarmScheduler.openAlarmSettingsAsync();
-        })} />
+        <Notice text="Reminders cannot ring yet." button="Allow alarms" onPress={() => fix(allowAlarms)} />
       )}
       {perm?.canUseFullScreenIntent === false && (
         <Notice text="Reminders cannot show on the locked screen." button="Allow full screen" onPress={() => fix(AlarmScheduler.openFullScreenIntentSettingsAsync)} />
       )}
       {perm?.canPostNotifications === false && (
-        <Notice text="Notifications are off." button="Allow notifications" onPress={() => fix(Notifications.requestPermissionsAsync)} />
+        <Notice text="Notifications are off." button="Allow notifications" onPress={() => fix(allowNotifications)} />
       )}
       {perm?.status === 'unavailable' && (
-        <Notice text="This iPhone needs iOS 26 to ring like a call. Until then you get loud notifications." button="Allow notifications" onPress={() => fix(Notifications.requestPermissionsAsync)} />
+        <Notice text="This iPhone needs iOS 26 to ring like a call. Until then you get loud notifications." button="Allow notifications" onPress={() => fix(allowNotifications)} />
       )}
 
       <Segmented options={TABS} value={tab} onChange={setTab} />

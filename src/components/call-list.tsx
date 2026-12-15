@@ -2,9 +2,11 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 
 import { useTheme } from '@/components/theme';
-import { Group, IconTile, Row, Section } from '@/components/ui';
+import { Group, IconTile, Row, Section, TextButton } from '@/components/ui';
 import { load } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
+
+const FEW = 3;
 
 type Call = { id: string; started_at: string; answered_at: string | null; ended_at: string | null; caregiver: { name: string } | null };
 
@@ -17,6 +19,7 @@ function length(ms: number) {
 export function CallList({ patientId }: { patientId: string }) {
   const { c } = useTheme();
   const [calls, setCalls] = useState<Call[]>([]);
+  const [all, setAll] = useState(false);
   const isPatient = load('role') === 'patient';
 
   useFocusEffect(useCallback(() => {
@@ -38,12 +41,13 @@ export function CallList({ patientId }: { patientId: string }) {
     <>
       <Section>Recent calls</Section>
       <Group>
-        {calls.map((call) => (
+        {(all ? calls : calls.slice(0, FEW)).map((call) => (
           <Row key={call.id} left={<IconTile name={call.answered_at ? 'answer' : 'hangUp'} color={call.answered_at ? c.good : c.bad} />}
             title={isPatient ? call.caregiver?.name || 'Your caregiver' : 'Video call'}
             subtitle={`${new Date(call.started_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })} · ${result(call)}`} />
         ))}
       </Group>
+      {calls.length > FEW && <TextButton label={all ? 'Show fewer calls' : `Show ${calls.length - FEW} more`} onPress={() => setAll(!all)} />}
     </>
   );
 }

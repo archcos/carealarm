@@ -7,8 +7,8 @@ import { CallList } from '@/components/call-list';
 import { EditAccess } from '@/components/edit-access';
 import { MedList } from '@/components/med-list';
 import { useTheme } from '@/components/theme';
-import { Button, Group, IconTile, Row, Screen, Section, Segmented, Txt, type IconName } from '@/components/ui';
-import { formatTaken, type Med } from '@/lib/schedule';
+import { Button, Group, Icon, IconTile, Row, Screen, Section, Segmented, Txt, type IconName } from '@/components/ui';
+import { formatDay, formatTaken, toDay, type Med } from '@/lib/schedule';
 import { supabase } from '@/lib/supabase';
 import { sync } from '@/lib/sync';
 
@@ -22,6 +22,7 @@ export default function PatientMeds() {
   const [tab, setTab] = useState<keyof typeof TABS>('meds');
   const [meds, setMeds] = useState<Med[]>();
   const [doses, setDoses] = useState<Dose[]>();
+  const [open, setOpen] = useState<string[]>([]); // the days of the history that show their doses
 
   useFocusEffect(useCallback(() => {
     sync(); // back from changing a medicine: move this phone's reminders too
@@ -54,10 +55,17 @@ export default function PatientMeds() {
     pending: ['clock', 'Waiting', c.muted],
   };
   const when = (d: Dose) => {
-    const at = new Date(d.scheduled_at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    const at = new Date(d.scheduled_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     const taken = d.status === 'taken' && d.acted_at ? ` at ${formatTaken(d.acted_at, d.scheduled_at)}` : '';
     return `${at} · ${badge[d.status][1]}${taken}`;
   };
+
+  const days = new Map<string, Dose[]>(); // newest first, like `doses`
+  for (const d of doses ?? []) {
+    const day = toDay(new Date(d.scheduled_at));
+    days.set(day, [...(days.get(day) ?? []), d]);
+  }
+  const WORST_FIRST = ['missed', 'snoozed', 'pending', 'taken'] as const;
 
   return (
     <Screen>
@@ -83,13 +91,24 @@ export default function PatientMeds() {
       {tab === 'history' && <Section>Medicines</Section>}
       {tab === 'history' && doses?.length === 0 && <Txt muted style={{ marginLeft: 4 }}>No doses in the last 7 days.</Txt>}
       {tab === 'history' && !!doses?.length && (
-        <Group>
-          {doses.map((d) => (
-            <Row key={d.scheduled_at + d.medications.name} left={<IconTile name={badge[d.status][0]} color={badge[d.status][2]} />}
-              title={d.medications.name} subtitle={d.status === 'taken' ? when(d) : `${when(d)}\nTap to mark as taken`}
-              onPress={d.status === 'taken' ? undefined : () => markTaken(d.medication_id, Date.parse(d.scheduled_at), d.medications)} />
-          ))}
-        </Group>
+        [...days].map(([day, list]) => {
+          const found = WORST_FIRST.filter((s) => list.some((d) => d.status === s));
+          const [icon, , color] = badge[found[0]];
+          const isOpen = open.includes(day);
+          return (
+            <Group key={day}>
+              <Row left={<IconTile name={icon} color={color} />} title={day === toDay(new Date()) ? 'Today' : formatDay(day)} expanded={isOpen}
+                subtitle={found.map((s) => `${list.filter((d) => d.status === s).length} ${badge[s][1].toLowerCase()}`).join(' · ')}
+                right={<Icon name={isOpen ? 'up' : 'down'} color={c.muted} />}
+                onPress={() => setOpen(isOpen ? open.filter((o) => o !== day) : [...open, day])} />
+              {isOpen && list.map((d) => (
+                <Row key={d.medication_id + d.scheduled_at} left={<View style={{ width: 38, alignItems: 'center' }}><Icon name={badge[d.status][0]} color={badge[d.status][2]} /></View>}
+                  title={d.medications.name} subtitle={d.status === 'taken' ? when(d) : `${when(d)}\nTap to mark as taken`}
+                  onPress={d.status === 'taken' ? undefined : () => markTaken(d.medication_id, Date.parse(d.scheduled_at), d.medications)} />
+              ))}
+            </Group>
+          );
+        })
       )}
     </Screen>
   );

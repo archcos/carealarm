@@ -13,6 +13,24 @@ export function goHome(role: Role) {
   router.replace(role === 'patient' ? '/patient' : '/caregiver');
 }
 
+/** Logs out or deletes the account `id`, then goes back to the first screen. */
+export function useLeave(id: string) {
+  const [busy, setBusy] = useState(false);
+  async function leave(work: (id: string) => Promise<void>, failed: string) {
+    setBusy(true);
+    try {
+      await work(id);
+      if (router.canDismiss()) router.dismissAll();
+      router.replace('/');
+    } catch (e) {
+      Alert.alert(failed, explain(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, leave };
+}
+
 /** Saved accounts: one tap opens them, no password. */
 export function AccountList({ accounts }: { accounts: Account[] }) {
   const [opening, setOpening] = useState('');

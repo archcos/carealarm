@@ -2,20 +2,23 @@
 // can't connect at all the patient still gets the medicine's recorded video from the phone.
 import { AudioSession, isTrackReference, LiveKitRoom, useLocalParticipant, useRemoteParticipants, useRoomContext, useTracks, VideoTrack } from '@livekit/react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { ConnectionQuality, RoomEvent, Track, type Participant } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import RNCallKeep from 'react-native-callkeep';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/components/theme';
-import { Backdrop, Button, RoundButton, Txt } from '@/components/ui';
+import { Avatar, Backdrop, Button, gradient, RoundButton, Txt } from '@/components/ui';
 import { callToken, logCall, RING_MS, updateCall } from '@/lib/calls';
 import { fallbackMed } from '@/lib/schedule';
 import { load } from '@/lib/store';
 
 const CONNECT_MS = 15_000;
 const POOR_MS = 5_000;
+const GLASS = ['#FFFFFF33', '#FFFFFF'];
 
 type Ended = 'failed' | 'no-answer' | 'not-reachable';
 
@@ -76,10 +79,11 @@ export default function Video() {
 
   if (ended) return <Ended reason={ended} name={name} onRetry={() => { setEnded(undefined); setConn(undefined); setAttempt((a) => a + 1); }} onClose={hangUp} />;
 
+  if (!conn) return <Backdrop><View style={styles.center}><Txt kind="title" color="#FFFFFF">Connecting…</Txt></View></Backdrop>;
   return (
-    <Backdrop>
-      {conn ? (
-        <LiveKitRoom
+    <View style={styles.full}>
+      <StatusBar style="light" />
+      <LiveKitRoom
           serverUrl={conn.url}
           token={conn.token}
           connect
@@ -90,11 +94,8 @@ export default function Video() {
           onError={() => !connected.current && stop('failed')}
           onDisconnected={() => !stopped.current && hangUp()}>
           <InCall name={name} ringing={ring === '1'} onNoAnswer={() => stop('no-answer')} onPeerJoined={peerJoined} onPeerLeft={hangUp} onHangUp={hangUp} />
-        </LiveKitRoom>
-      ) : (
-        <View style={styles.center}><Txt kind="title" color="#FFFFFF">Connecting…</Txt></View>
-      )}
-    </Backdrop>
+      </LiveKitRoom>
+    </View>
   );
 }
 
@@ -103,7 +104,8 @@ function InCall({ name, ringing, onNoAnswer, onPeerJoined, onPeerLeft, onHangUp 
 }) {
   const { c } = useTheme();
   const room = useRoomContext();
-  const { localParticipant } = useLocalParticipant();
+  const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
+  const [front, setFront] = useState(true);
   const remotes = useRemoteParticipants();
   const cams = useTracks([Track.Source.Camera]).filter(isTrackReference);
   const remoteCam = cams.find((t) => !t.participant.isLocal);
@@ -136,6 +138,7 @@ function InCall({ name, ringing, onNoAnswer, onPeerJoined, onPeerLeft, onHangUp 
       localParticipant.unpublishTrack(myCam.track).catch(console.warn);
     } else if (!voiceOnly && cut.current) {
       cut.current = false;
+      setFront(true); // a re-enabled camera starts on the front one
       localParticipant.setCameraEnabled(true).catch(console.warn);
     }
     for (const p of remotes) p.getTrackPublication(Track.Source.Camera)?.setSubscribed(!voiceOnly);
@@ -152,25 +155,45 @@ function InCall({ name, ringing, onNoAnswer, onPeerJoined, onPeerLeft, onHangUp 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remotes.length]);
 
+  async function flip() {
+    const cam = localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack;
+    if (!cam) return;
+    await cam.restartTrack({ facingMode: front ? 'environment' : 'user' }).then(() => setFront(!front), console.warn);
+  }
+
   const peer = remotes[0]?.name || name || '';
+  const showVideo = remoteCam && !voiceOnly;
   return (
-    <View style={{ flex: 1, gap: 16 }}>
-      <View style={styles.top}>
-        <Txt kind="title" color={c.onHero}>{peer}</Txt>
-        <Txt color={c.onHeroMuted}>
-          {!remotes.length ? (ringing ? 'Calling…' : 'Connecting…') : voiceOnly ? 'Weak signal: voice only' : 'Video call'}
-        </Txt>
-      </View>
-      <View style={styles.stage}>
-        {remoteCam && !voiceOnly ? (
-          <VideoTrack trackRef={remoteCam} style={StyleSheet.absoluteFill} objectFit="cover" />
-        ) : (
-          <Txt kind="display" color={c.accent}>{peer.slice(0, 1).toUpperCase() || '?'}</Txt>
-        )}
-        {localCam && !voiceOnly && <VideoTrack trackRef={localCam} style={styles.self} objectFit="cover" mirror zOrder={1} />}
-      </View>
-      {voiceOnly && <Button label="Turn video back on" icon="video" kind="glass" onPress={() => setVoiceOnly(false)} />}
-      <View style={{ alignItems: 'center' }}><RoundButton label="End call" icon="hangUp" color={c.decline} onPress={onHangUp} /></View>
+    <View style={styles.full}>
+      {showVideo ? (
+        <VideoTrack trackRef={remoteCam} style={StyleSheet.absoluteFill} objectFit="cover" />
+      ) : (
+        <View style={[StyleSheet.absoluteFill, styles.center, { backgroundColor: c.hero[0], backgroundImage: gradient(c.hero) }]}>
+          <Avatar name={peer} size={140} />
+        </View>
+      )}
+      {/* dark fades keep the name and buttons readable over a bright video */}
+      <View pointerEvents="none" style={[styles.scrim, { top: 0, backgroundImage: 'linear-gradient(180deg, rgba(0,0,0,0.6), transparent)' }]} />
+      <View pointerEvents="none" style={[styles.scrim, { bottom: 0, backgroundImage: 'linear-gradient(0deg, rgba(0,0,0,0.7), transparent)' }]} />
+      <SafeAreaView style={{ flex: 1 }}>
+        <View style={styles.head}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Txt kind="title" color="#FFFFFF" numberOfLines={1}>{peer}</Txt>
+            <Txt color="#FFFFFFD9">
+              {!remotes.length ? (ringing ? 'Calling…' : 'Connecting…') : voiceOnly ? 'Weak signal: voice only' : isMicrophoneEnabled ? 'Video call' : 'You are muted'}
+            </Txt>
+          </View>
+          {localCam && !voiceOnly && <VideoTrack trackRef={localCam} style={styles.self} objectFit="cover" mirror={front} zOrder={1} />}
+        </View>
+        <View style={{ flex: 1 }} />
+        {voiceOnly && <Button label="Turn video back on" icon="video" kind="glass" style={{ marginHorizontal: 20 }} onPress={() => setVoiceOnly(false)} />}
+        <View style={styles.controls}>
+          <RoundButton label={isMicrophoneEnabled ? 'Mute' : 'Unmute'} icon={isMicrophoneEnabled ? 'mic' : 'micOff'}
+            color={isMicrophoneEnabled ? GLASS : ['#FFFFFF', '#101010']} onPress={() => localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled).catch(console.warn)} />
+          <RoundButton label="End" icon="hangUp" color={c.decline} onPress={onHangUp} />
+          {localCam && !voiceOnly && <RoundButton label="Flip" icon="flip" color={GLASS} onPress={flip} />}
+        </View>
+      </SafeAreaView>
     </View>
   );
 }
@@ -205,7 +228,10 @@ function Ended({ reason, name, onRetry, onClose }: { reason: Ended; name?: strin
 const styles = StyleSheet.create({
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   top: { alignItems: 'center', gap: 8, paddingTop: 24 },
-  stage: { flex: 1, borderRadius: 16, backgroundColor: '#000', overflow: 'hidden', justifyContent: 'center', alignItems: 'center' },
-  self: { position: 'absolute', top: 12, right: 12, width: 110, height: 150, borderRadius: 12, overflow: 'hidden' },
+  full: { flex: 1, backgroundColor: '#000' },
+  scrim: { position: 'absolute', left: 0, right: 0, height: 200 },
+  head: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, padding: 16 },
+  self: { width: 104, height: 148, borderRadius: 16, overflow: 'hidden', borderWidth: 2, borderColor: '#FFFFFF66' },
+  controls: { flexDirection: 'row', justifyContent: 'space-evenly', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20 },
   video: { flex: 1, borderRadius: 16, backgroundColor: '#000' },
 });

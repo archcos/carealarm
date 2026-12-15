@@ -5,6 +5,7 @@ import AlarmScheduler, { type AlarmPermissionResponse } from 'react-native-alarm
 
 import { Card, Notice, Section, Segmented, Txt } from '@/components/ui';
 import { syncAlarms } from '@/lib/alarms';
+import { allowAlarms } from '@/lib/permissions';
 import { load, save, type Reminder } from '@/lib/store';
 
 const CHOICES: Record<Reminder, string> = { notification: 'Notification', alarm: 'Alarm' };
@@ -22,8 +23,7 @@ export function ReminderChoice() {
   }, [check]));
 
   async function allow() {
-    // once denied, iOS/Android won't prompt again: send them to Settings
-    if (!(await AlarmScheduler.requestPermissionsAsync()).canScheduleExactAlarms) await AlarmScheduler.openAlarmSettingsAsync();
+    await allowAlarms();
     await check();
     await syncAlarms();
   }

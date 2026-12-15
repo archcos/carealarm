@@ -18,16 +18,20 @@ const icons = {
   answer: icon('phone.fill', 'call'),
   back: icon('chevron.left', 'chevron_left'),
   battery: icon('battery.25', 'battery_alert'),
+  bell: icon('bell.fill', 'notifications'),
   calendar: icon('calendar', 'calendar_month'),
   check: icon('checkmark', 'check'),
   chevron: icon('chevron.right', 'chevron_right'),
   clock: icon('clock.fill', 'schedule'),
   cross: icon('xmark', 'close'),
+  down: icon('chevron.down', 'expand_more'),
+  flip: icon('arrow.triangle.2.circlepath.camera.fill', 'cameraswitch'),
   hangUp: icon('phone.down.fill', 'call_end'),
   heart: icon('heart.fill', 'favorite'),
   lock: icon('lock.fill', 'lock'),
   logOut: icon('rectangle.portrait.and.arrow.right', 'logout'),
   mic: icon('mic.fill', 'mic'),
+  micOff: icon('mic.slash.fill', 'mic_off'),
   moon: icon('moon.fill', 'bedtime'),
   palette: icon('paintpalette.fill', 'palette'),
   pill: icon('pills.fill', 'medication'),
@@ -40,6 +44,7 @@ const icons = {
   sun: icon('sun.max.fill', 'light_mode'),
   trash: icon('trash.fill', 'delete'),
   unlock: icon('lock.open.fill', 'lock_open'),
+  up: icon('chevron.up', 'expand_less'),
   video: icon('video.fill', 'videocam'),
   warning: icon('exclamationmark.triangle.fill', 'warning'),
 };
@@ -176,14 +181,14 @@ export function Group({ children }: { children: ReactNode }) {
 }
 
 /** One line of a Group. Tappable (with a chevron) when it has onPress. */
-export function Row({ left, title, subtitle, right, color, onPress, disabled, role = 'button', checked }: {
-  left?: ReactNode; title: string; subtitle?: string; right?: ReactNode; color?: string; onPress?: () => void; disabled?: boolean; role?: 'button' | 'radio'; checked?: boolean;
+export function Row({ left, title, subtitle, right, color, onPress, disabled, role = 'button', checked, expanded }: {
+  left?: ReactNode; title: string; subtitle?: string; right?: ReactNode; color?: string; onPress?: () => void; disabled?: boolean; role?: 'button' | 'radio'; checked?: boolean; expanded?: boolean;
 }) {
   const { c } = useTheme();
   return (
     <Pressable
       accessibilityRole={onPress ? role : undefined}
-      accessibilityState={{ disabled, checked }}
+      accessibilityState={{ disabled, checked, expanded }}
       disabled={disabled || !onPress}
       onPress={onPress}
       style={({ pressed }) => [styles.row, { opacity: disabled ? 0.45 : pressed ? 0.6 : 1 }]}>

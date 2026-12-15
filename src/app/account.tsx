@@ -2,12 +2,13 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, View } from 'react-native';
 
-import { AccountList, roleName } from '@/components/account-list';
+import { AccountList, roleName, useLeave } from '@/components/account-list';
+import { Permissions } from '@/components/permissions';
 import { ReminderChoice } from '@/components/reminder-choice';
 import { SaveAccount } from '@/components/save-account';
 import { useTheme } from '@/components/theme';
-import { Group, Hero, IconTile, Row, Screen, Section, Txt } from '@/components/ui';
-import { deleteAccount, explain, logOut } from '@/lib/accounts';
+import { Group, Hero, IconTile, Row, Screen, Section, TextButton, Txt } from '@/components/ui';
+import { logOut } from '@/lib/accounts';
 import { load, type Account } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 
@@ -16,7 +17,7 @@ export default function AccountScreen() {
   const [role] = useState(() => load('role'));
   const [me, setMe] = useState<{ id: string; name: string; email?: string; saved: boolean }>();
   const [others, setOthers] = useState<Account[]>([]);
-  const [busy, setBusy] = useState(false);
+  const { busy, leave } = useLeave(me?.id ?? '');
 
   useFocusEffect(useCallback(() => {
     (async () => {
@@ -31,19 +32,6 @@ export default function AccountScreen() {
       if (data) setMe({ ...account, name: data.name });
     })();
   }, []));
-
-  async function leave(work: (id: string) => Promise<void>, failed: string) {
-    setBusy(true);
-    try {
-      await work(me!.id);
-      if (router.canDismiss()) router.dismissAll();
-      router.replace('/');
-    } catch (e) {
-      Alert.alert(failed, explain(e));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   function addAccount() {
     const add = () => router.push({ pathname: '/login', params: { mode: 'login' } });
@@ -63,11 +51,6 @@ export default function AccountScreen() {
     ],
   );
 
-  const confirmDelete = () => Alert.alert('Delete account?', 'This removes all medicines, reminders and history. It cannot be undone.', [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Delete', style: 'destructive', onPress: () => leave(deleteAccount, 'Not deleted') },
-  ]);
-
   if (!me || !role) return <Screen>{null}</Screen>;
   return (
     <Screen>
@@ -85,25 +68,27 @@ export default function AccountScreen() {
       <SaveAccount />
 
       <Group>
-        <Row left={<IconTile name="palette" />} title="Appearance" subtitle={`Colors, color vision and text size`} onPress={() => router.push('/appearance')} />
-        <Row left={<IconTile name="add" />} title="Add another account" subtitle="Switch people with one tap" onPress={addAccount} />
+        <Row left={<IconTile name="palette" />} title="Appearance" subtitle="Colors, color vision and text size" onPress={() => router.push('/appearance')} />
       </Group>
 
       {role === 'caregiver' && <ReminderChoice />}
 
-      {others.length > 0 && (
-        <>
-          <Section>Switch account</Section>
-          <AccountList accounts={others} />
-        </>
-      )}
+      <Section>Permissions</Section>
+      {/* a caregiver's alarms are optional: ReminderChoice asks when they are chosen */}
+      <Permissions alarms={role === 'patient'} calls />
 
-      <Section>This account</Section>
+      <Section>Accounts</Section>
+      {others.length > 0 && <AccountList accounts={others} />}
       <Group>
+        <Row left={<IconTile name="add" />} title="Add another account" subtitle="Switch people with one tap" onPress={addAccount} />
         {/* an account without an email could never be opened again after logging out */}
         {me.saved && <Row left={<IconTile name="logOut" />} title="Log out" disabled={busy} onPress={confirmLogOut} />}
-        <Row left={<IconTile name="trash" color={c.bad} />} title="Delete my account" color={c.bad} disabled={busy} onPress={confirmDelete} />
       </Group>
+
+      {/* far from Log out, and only opens a screen that explains it */}
+      <View style={{ marginTop: 32 }}>
+        <TextButton label="Delete my account" disabled={busy} onPress={() => router.push({ pathname: '/delete-account', params: { id: me.id } })} />
+      </View>
     </Screen>
   );
 }

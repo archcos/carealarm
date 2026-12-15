@@ -32,7 +32,7 @@ Tests: `npm test` checks the scheduling logic. `npm run test:db` runs the schema
 
 ## Appearance
 
-The first time the app opens it asks about color vision and text size ([src/app/setup.tsx](src/app/setup.tsx)). Both can be changed later in **Settings → Appearance**, along with the theme, dark mode and corners. All colors live in [src/lib/look.ts](src/lib/look.ts); `npm test` checks that every theme is readable and that each color-blind palette can be told apart.
+The first time the app opens it asks, one step at a time, about color vision, text size and the permissions reminders need ([src/app/setup.tsx](src/app/setup.tsx)). Permissions can be allowed later in **Settings → Permissions**; color vision and text size can be changed in **Settings → Appearance**, along with the theme, dark mode and corners. All colors live in [src/lib/look.ts](src/lib/look.ts); `npm test` checks that every theme is readable and that each color-blind palette can be told apart.
 
 ## Accounts and login
 
@@ -84,7 +84,7 @@ Ringing uses [`react-native-alarm-scheduler`](https://github.com/prashantrajm/re
 2. **Exact alarms.** The app uses `SCHEDULE_EXACT_ALARM`, which the user grants in Settings. It does **not** use `USE_EXACT_ALARM`, which Play restricts to alarm-clock and calendar apps. On Android 14+ it is denied by default for new installs, so the patient screen shows **Allow alarms** until it is granted. Set the phone up together with the patient.
 3. **Foreground service type `specialUse` (subtype `alarm`).** The alarm library declares it. Play Console asks for a justification and a short video. A suitable justification: "plays the medicine alarm and keeps the ringing screen alive until the patient answers."
 4. **Battery optimization.** The app does not request `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, which Play restricts. It opens the system battery list instead. This matters in the Philippines: Oppo, Vivo, Xiaomi, Realme and Transsion phones kill background apps aggressively. Also turn on "Autostart" for CareAlarm during setup ([dontkillmyapp.com](https://dontkillmyapp.com) has per-brand steps).
-5. **Health apps declaration and Data safety.** Medicine names and dose history are health data. Fill in the *Health apps* declaration and the Data safety form, and publish a privacy policy. In-app account deletion is built in (**Account → Delete my account**). Play also asks for a web URL for deletion requests.
+5. **Health apps declaration and Data safety.** Medicine names and dose history are health data. Fill in the *Health apps* declaration and the Data safety form, and publish a privacy policy. In-app account deletion is built in (**Settings → Delete my account**). Play also asks for a web URL for deletion requests.
 6. **No fake phone UI.** The medicine ring screen is clearly CareAlarm and does not use the system dialer or `ConnectionService`. Only real caregiver video calls use a *self-managed* `ConnectionService` (see [Phase 2](#phase-2-live-video-calls)). The app requests no phone or call-log permissions.
 
 ### Apple App Store

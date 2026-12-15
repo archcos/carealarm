@@ -76,6 +76,7 @@ function Screens() {
       <Stack.Screen name="login" options={{ title: '' }} />
       <Stack.Screen name="setup" options={{ headerShown: false }} />
       <Stack.Screen name="account" options={{ title: 'Settings' }} />
+      <Stack.Screen name="delete-account" options={{ title: 'Delete account' }} />
       <Stack.Screen name="appearance" options={{ title: 'Appearance' }} />
       <Stack.Screen name="call" options={{ headerShown: false, gestureEnabled: false, presentation: 'fullScreenModal' }} />
       <Stack.Screen name="incoming" options={{ headerShown: false, gestureEnabled: false, presentation: 'fullScreenModal' }} />
