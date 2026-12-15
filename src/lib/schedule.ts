@@ -20,7 +20,7 @@ export type Med = Schedule & {
 
 export type DoseEntry = { status: 'taken' | 'snoozed'; at: number; snoozeUntil?: number };
 export type DoseLog = Record<string, DoseEntry>;
-export type Ring = { key: string; medId: string; doseAt: number; at: number };
+export type Ring = { key: string; medId: string; doseAt: number; at: number; speak: boolean /* false = the normal alarm tone */ };
 
 export const RETRY_MIN = 12; // second ring if not confirmed (spec: 10–15 min)
 export const SNOOZE_MIN = 10;
@@ -94,7 +94,10 @@ export function planRings(meds: Med[], log: DoseLog, now: number, days = DAYS_AH
       if (entry?.status === 'taken') continue;
       const second = entry?.snoozeUntil ?? doseAt + RETRY_MIN * 60_000;
       for (const at of retry ? [doseAt, second] : [doseAt])
-        if (at > now) rings.push({ key: `${doseKey(med.id, doseAt)}@${at}`, medId: med.id, doseAt, at });
+        if (at > now) rings.push({
+          key: `${doseKey(med.id, doseAt)}@${at}`, medId: med.id, doseAt, at,
+          speak: at === doseAt || !!entry?.snoozeUntil, // a voice nobody answered may be too quiet: the retry uses the alarm tone
+        });
     }
   return rings.sort((a, b) => a.at - b.at);
 }

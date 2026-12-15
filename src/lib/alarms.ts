@@ -5,10 +5,11 @@
 import * as Crypto from 'expo-crypto';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
-import AlarmScheduler from 'react-native-alarm-scheduler';
+import AlarmScheduler, { type AlarmScheduleInput } from 'react-native-alarm-scheduler';
 
 import { DAYS_AHEAD, doseKey, DUE_WINDOW_MIN, planRings, type Ring } from './schedule';
 import { load, save, type AlarmRef, type LocalMed } from './store';
+import { speechFile, spokenText } from './voice';
 
 const DAY = 86_400_000;
 const what = (med: LocalMed) => (med.patientName ? `${med.patientName}'s ${med.name}` : med.name);
@@ -18,13 +19,32 @@ let queue: Promise<void> = Promise.resolve();
 // Serialized: a foreground sync and the background task overlapping would double-arm rings.
 export const syncAlarms = () => (queue = queue.then(armRings).catch((e) => console.warn('syncAlarms', e)));
 
+const usesAlarms = () => load('role') !== 'caregiver' || load('reminder') === 'alarm';
+
+/** Sentence -> sound file, for the medicines without a recording. */
+async function makeSpeech() {
+  const files: Record<string, string> = {};
+  for (const med of usesAlarms() ? load('meds') : []) {
+    if (med.audioUri) continue;
+    const file = await speechFile(spokenText(med));
+    if (!file) break; // no working speech engine: do not wait for it again
+    files[spokenText(med)] = file;
+  }
+  return files;
+}
+
 async function armRings() {
+  const speech = await makeSpeech(); // before anything is loaded or cancelled: new speech takes a few seconds
   const meds = load('meds');
   const now = Date.now();
   const caregiver = load('role') === 'caregiver';
-  const alarm = !caregiver || load('reminder') === 'alarm';
+  const alarm = usesAlarms();
   const rings = alarm ? planRings(meds, load('log'), now, DAYS_AHEAD, !caregiver) : []; // the server sends a caregiver's notifications
   const wanted = new Map(rings.map((r) => [r.key, r]));
+  const soundOf = (r: Ring) => {
+    const med = meds.find((m) => m.id === r.medId)!;
+    return r.speak ? med.audioUri ?? spokenText(med) : undefined;
+  };
   const perm = await AlarmScheduler.getPermissionsAsync();
   // iOS < 26, or AlarmKit denied: notifications are the only way left to reach the patient
   if (Platform.OS === 'ios' && !perm.canScheduleExactAlarms) return armNotifications(meds, caregiver ? new Map() : wanted);
@@ -34,8 +54,13 @@ async function armRings() {
   const index = Object.fromEntries(Object.entries(load('alarms')).filter(([, r]) => r.at > now - DAY));
   for (const a of await AlarmScheduler.getScheduledAlarmsAsync()) {
     const ref = index[a.id];
-    if (a.timestamp <= now) continue; // ringing or done: cancelling would cut off a live call
-    if (ref && wanted.delete(ringKey(ref))) continue; // already armed
+    // ringing, or still answerable: cancelling would cut off a live call. Older ones go, with their copy of the sound.
+    if (a.timestamp <= now && a.timestamp > now - DUE_WINDOW_MIN * 60_000) continue;
+    const want = ref && wanted.get(ringKey(ref));
+    if (want && ref.sound === soundOf(want)) { // already armed, with the right sound
+      wanted.delete(want.key);
+      continue;
+    }
     await AlarmScheduler.cancelAlarmAsync(a.id);
     delete index[a.id];
   }
@@ -43,7 +68,7 @@ async function armRings() {
     const med = meds.find((m) => m.id === r.medId)!;
     const id = Crypto.randomUUID(); // AlarmKit requires UUID ids
     const when = new Date(r.at);
-    await AlarmScheduler.scheduleAlarmAsync({
+    const alarmInput: AlarmScheduleInput = {
       id,
       hour: when.getHours(),
       minute: when.getMinutes(),
@@ -57,8 +82,15 @@ async function armRings() {
         stopIntentBehavior: 'recordOnly', // a stop is not a confirmation: the retry ring stays armed
       },
       android: { alertBody: med.dose || (caregiver ? 'Tap Open' : 'Tap Answer'), maxRingDurationSeconds: 60 }, // rings like a call, then "missed"
+    };
+    const sound = soundOf(r);
+    const soundUri = sound && (speech[sound] ?? med.audioUri);
+    await AlarmScheduler.scheduleAlarmAsync({ ...alarmInput, soundUri }).catch((e) => {
+      if (!soundUri) throw e;
+      console.warn('ring sound', e);
+      return AlarmScheduler.scheduleAlarmAsync(alarmInput); // an unreadable recording must not cost the reminder
     });
-    index[id] = { medId: r.medId, doseAt: r.doseAt, at: r.at };
+    index[id] = { medId: r.medId, doseAt: r.doseAt, at: r.at, sound };
   }
   save('alarms', index);
 }

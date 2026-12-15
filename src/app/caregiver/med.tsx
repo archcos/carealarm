@@ -101,7 +101,7 @@ export default function EditMed() {
 
       {!isPatient && <Section>Reminder message (optional)</Section>}
       {!isPatient && <Card>
-        <Txt muted>Record up to {MAX_SECONDS} seconds. Without one, the phone reads the medicine name aloud.</Txt>
+        <Txt muted>The patient hears this at medicine time, instead of the alarm tone. Up to {MAX_SECONDS} seconds. Without one, the phone reads the medicine name aloud.</Txt>
         {recState.isRecording ? (
           <Button icon="stop" label={`Stop recording (${Math.round(recState.durationMillis / 1000)}s)`} kind="bad" onPress={stopVoice} />
         ) : (
@@ -109,7 +109,7 @@ export default function EditMed() {
         )}
         {voice && <Button label="Play my recording" icon="play" kind="soft" onPress={() => { preview.seekTo(0); preview.play(); }} />}
         <Button icon="video" label={video || paths.video_path ? 'Record video again' : 'Record video'} kind="soft" onPress={() => setFilming(true)} />
-        {(video || paths.video_path) && <Txt kind="small" muted>The video plays when the patient answers (instead of the voice).</Txt>}
+        {(video || paths.video_path) && <Txt kind="small" muted>The video plays when the patient answers.</Txt>}
       </Card>}
 
       <Button label={saving ? 'Saving…' : 'Save'} disabled={saving || recState.isRecording} onPress={save} />

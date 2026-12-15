@@ -27,6 +27,12 @@ test('a taken dose loses both rings; snooze replaces the retry', () => {
   assert.deepEqual(rings.map((r) => r.at), [at(20, 11)]);
 });
 
+test('the ring speaks, except the retry nobody answered', () => {
+  assert.deepEqual(planRings([med], {}, at(19), 1).map((r) => r.speak), [true, false]);
+  const log = { [doseKey('m1', at(20))]: { status: 'snoozed' as const, at: at(20, 1), snoozeUntil: at(20, 11) } };
+  assert.deepEqual(planRings([med], log, at(20, 1), 1).map((r) => r.speak), [true]);
+});
+
 test('retry after midnight comes from yesterday', () => {
   const late: Med = { ...med, times: ['23:55'] };
   const rings = planRings([late], {}, at(0, 1, 1), 1);

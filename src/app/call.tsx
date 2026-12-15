@@ -10,6 +10,7 @@ import { Backdrop, Button, Icon, Rings, Txt } from '@/components/ui';
 import { stopRinging } from '@/lib/alarms';
 import { load } from '@/lib/store';
 import { recordDose } from '@/lib/sync';
+import { raiseVolume, spokenText } from '@/lib/voice';
 
 export default function Call() {
   const { c } = useTheme();
@@ -22,12 +23,13 @@ export default function Call() {
 
   useEffect(() => {
     if (alarmId) stopRinging(alarmId);
+    const restoreVolume = raiseVolume();
     setAudioModeAsync({ playsInSilentMode: true }).then(() => {
       if (med?.videoUri) video.play();
       else if (med?.audioUri) audio.play();
-      else if (med) Speech.speak(`It's time to take your ${med.name}, ${med.dose}.`, { rate: 0.85 });
+      else if (med) Speech.speak(spokenText(med), { rate: 0.85 });
     });
-    return () => { Speech.stop(); };
+    return () => { Speech.stop(); restoreVolume(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
