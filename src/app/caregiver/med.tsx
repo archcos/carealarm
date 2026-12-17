@@ -1,10 +1,12 @@
-import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioPlayer, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
+import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, StyleSheet, View } from 'react-native';
 
+import { MessagePlayer, type Message } from '@/components/message-player';
 import { SchedulePicker } from '@/components/schedule-picker';
+import { useTheme } from '@/components/theme';
 import { Button, Card, Field, Screen, Section, Txt } from '@/components/ui';
 import { plan, PLANS } from '@/lib/plan';
 import { nextDose, type Schedule } from '@/lib/schedule';
@@ -15,32 +17,38 @@ import { uploadMedia } from '@/lib/sync';
 const VIDEO_SECONDS = 30;
 
 export default function EditMed() {
+  const { c } = useTheme();
   const { patientId, medId } = useLocalSearchParams<{ patientId: string; medId?: string }>();
   const { voiceSeconds, video: canFilm } = plan();
   const [isPatient] = useState(() => load('role') === 'patient'); // a caregiver allowed them to edit for a while
   const [name, setName] = useState('');
   const [dose, setDose] = useState('');
   const [schedule, setSchedule] = useState<Schedule>({ times: [], weekdays: null, every_days: 1, start_date: null, end_date: null });
-  const [paths, setPaths] = useState<{ audio_path: string | null; video_path: string | null }>({ audio_path: null, video_path: null });
-  const [voice, setVoice] = useState<string>(); // new local recording, not uploaded yet
-  const [video, setVideo] = useState<string>();
+  const [message, setMessage] = useState<Message>(); // a voice or a video, never both
+  const [stored, setStored] = useState<string[]>([]); // the recordings this medicine has on the server
   const [filming, setFilming] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recState = useAudioRecorderState(recorder);
-  const preview = useAudioPlayer(voice ?? null);
 
   useEffect(() => {
     if (!medId) return;
-    supabase.from('medications').select('*').eq('id', medId).single().then(({ data }) => {
+    supabase.from('medications').select('*').eq('id', medId).single().then(async ({ data }) => {
       if (!data) return;
       setName(data.name);
       setDose(data.dose);
       setSchedule({ times: data.times, weekdays: data.weekdays, every_days: data.every_days, start_date: data.start_date, end_date: data.end_date });
-      setPaths({ audio_path: data.audio_path, video_path: data.video_path });
+      const path = data.video_path ?? data.audio_path;
+      if (!path) return;
+      const saved: Message = { kind: data.video_path ? 'video' : 'voice', path };
+      setStored([data.audio_path, data.video_path].filter(Boolean));
+      setMessage(saved);
+      if (isPatient) return; // they do not see it here
+      const { data: link } = await supabase.storage.from('media').createSignedUrl(path, 3600);
+      setMessage((now) => (now === saved ? { ...saved, uri: link?.signedUrl ?? null } : now)); // it may be deleted by now
     });
-  }, [medId]);
+  }, [medId, isPatient]);
 
   // stop at the plan's limit: reminder sounds must stay short for the patient's download and attention
   useEffect(() => {
@@ -57,7 +65,7 @@ export default function EditMed() {
   async function stopVoice() {
     await recorder.stop();
     await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
-    if (recorder.uri) setVoice(recorder.uri);
+    if (recorder.uri) setMessage({ kind: 'voice', uri: recorder.uri });
   }
 
   async function save() {
@@ -65,8 +73,10 @@ export default function EditMed() {
     if (!nextDose([{ id: '', name, dose, ...schedule }], Date.now())) return Alert.alert('This would never ring', 'Check the days and dates: they are empty or already over.');
     setSaving(true);
     try {
-      const audio_path = voice ? await uploadMedia(patientId, voice, 'audio/mp4') : paths.audio_path;
-      const video_path = video ? await uploadMedia(patientId, video, Platform.OS === 'ios' ? 'video/quicktime' : 'video/mp4') : paths.video_path;
+      const type = message?.kind === 'voice' ? 'audio/mp4' : Platform.OS === 'ios' ? 'video/quicktime' : 'video/mp4';
+      const path = message ? message.path ?? await uploadMedia(patientId, message.uri!, type) : null;
+      const audio_path = message?.kind === 'voice' ? path : null;
+      const video_path = message?.kind === 'video' ? path : null;
       const row = { patient_id: patientId, name: name.trim(), dose: dose.trim(), ...schedule, audio_path, video_path, updated_at: new Date().toISOString() };
       const { data, error } = medId
         ? await supabase.from('medications').update(row).eq('id', medId).select('id')
@@ -74,6 +84,9 @@ export default function EditMed() {
       if (error && error.code !== '42501') throw error;
       // a locked medicine is refused (insert) or silently left alone (update)
       if (!data?.length) return Alert.alert('Not saved', isPatient ? 'Editing is locked. Ask your caregiver to allow it again.' : 'You can no longer change this medicine.');
+      const old = stored.filter((s) => s !== path);
+      // only after the medicine stopped using it. A file that stays behind does no harm
+      if (old.length) await supabase.storage.from('media').remove(old).then(({ error }) => error && console.warn('old recording', error));
       router.back();
     } catch (e) {
       Alert.alert('Not saved', 'Check your internet and try again.\n\n' + String((e as Error).message ?? e));
@@ -93,7 +106,13 @@ export default function EditMed() {
     ]);
   }
 
-  if (filming) return <VideoRecorder onDone={(uri) => { setFilming(false); if (uri) setVideo(uri); }} />;
+  const deleteMessage = () => Alert.alert(`Delete this ${message!.kind} message?`,
+    message!.path ? 'It is gone for good when you tap Save.' : 'You can record a new one after.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => setMessage(undefined) },
+    ]);
+
+  if (filming) return <VideoRecorder onDone={(uri) => { setFilming(false); if (uri) setMessage({ kind: 'video', uri }); }} />;
 
   return (
     <Screen>
@@ -103,17 +122,23 @@ export default function EditMed() {
 
       {!isPatient && <Section>Reminder message (optional)</Section>}
       {!isPatient && <Card>
-        <Txt muted>The patient hears this at medicine time, instead of the alarm tone. Voice can be up to {voiceSeconds} seconds{canFilm ? '' : ` (${PLANS.premium.voiceSeconds} with Premium)`}. Without one, the phone reads the medicine name aloud.</Txt>
-        {recState.isRecording ? (
+        {message ? (
+          <>
+            <MessagePlayer key={message.uri ?? 'loading'} message={message} onDelete={deleteMessage} />
+            <Txt kind="small" muted>One message per medicine. To record another, delete this one first.</Txt>
+          </>
+        ) : recState.isRecording ? (
           <Button icon="stop" label={`Stop recording (${Math.round(recState.durationMillis / 1000)}s)`} kind="bad" onPress={stopVoice} />
         ) : (
-          <Button icon="mic" label={voice || paths.audio_path ? 'Record voice again' : 'Record voice'} kind="soft" onPress={startVoice} />
+          <>
+            <Txt muted>Choose one: your voice or a video. Voice can be up to {voiceSeconds} seconds{canFilm ? '' : ` (${PLANS.premium.voiceSeconds} with Premium)`}. Without one, the phone reads the medicine name aloud.</Txt>
+            <Button icon="mic" label="Record voice" kind="soft" onPress={startVoice} />
+            {canFilm
+              ? <Button icon="video" label="Record video" kind="soft" onPress={() => setFilming(true)} />
+              : <Button icon="lock" label="Record video (Premium)" kind="soft" onPress={() => router.push('/premium')} />}
+            {stored.length > 0 && <Txt kind="small" color={c.warn}>Message deleted. Tap Save to keep this change.</Txt>}
+          </>
         )}
-        {voice && <Button label="Play my recording" icon="play" kind="soft" onPress={() => { preview.seekTo(0); preview.play(); }} />}
-        {canFilm
-          ? <Button icon="video" label={video || paths.video_path ? 'Record video again' : 'Record video'} kind="soft" onPress={() => setFilming(true)} />
-          : <Button icon="lock" label="Record video (Premium)" kind="soft" onPress={() => router.push('/premium')} />}
-        {(video || paths.video_path) && <Txt kind="small" muted>The video plays when the patient answers.</Txt>}
       </Card>}
 
       <Button label={saving ? 'Saving…' : 'Save'} disabled={saving || recState.isRecording} onPress={save} />

@@ -75,7 +75,8 @@
       [
         "expo-notifications",
         {
-          "color": "#1554C0"
+          "color": "#1554C0",
+          "largeIcon": "./assets/images/mascot/badge-ring.png"
         }
       ],
       [
@@ -105,6 +106,7 @@
       ],
       "@config-plugins/react-native-callkeep",
       "./plugins/with-calls",
+      "./plugins/with-mascot",
       "expo-asset",
       [
         "expo-build-properties",

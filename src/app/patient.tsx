@@ -7,6 +7,7 @@ import { Calendar } from '@/components/calendar';
 import { CallList } from '@/components/call-list';
 import { DayArc } from '@/components/day-arc';
 import { Greeting } from '@/components/greeting';
+import { Mascot } from '@/components/mascot';
 import { MedList } from '@/components/med-list';
 import { SaveAccount } from '@/components/save-account';
 import { useTheme } from '@/components/theme';
@@ -14,7 +15,7 @@ import { Avatar, Button, Card, Group, Hero, IconTile, Notice, Row, Screen, Secti
 import { syncAlarms } from '@/lib/alarms';
 import { registerCallPush } from '@/lib/calls';
 import { allowAlarms, allowNotifications } from '@/lib/permissions';
-import { DUE_WINDOW_MIN, dueDoses, formatDay, formatMoment, nextDose, toDay, todayDoses, type Med } from '@/lib/schedule';
+import { DUE_WINDOW_MIN, dueDoses, formatDay, formatMoment, mascotMood, nextDose, toDay, todayDoses, type Med } from '@/lib/schedule';
 import { load, save } from '@/lib/store';
 import { myId, supabase } from '@/lib/supabase';
 import { sync } from '@/lib/sync';
@@ -110,6 +111,7 @@ export default function Patient() {
 
       {(tab === 'today' || due.length > 0) && <Hero style={{ paddingHorizontal: 12 }}>
         <DayArc now={now} doses={today.map((d) => ({ doseAt: d.doseAt, taken: d.state === 'taken' }))}>
+          <Mascot mood={due.length > 0 ? 'ring' : mascotMood(today, new Date(now).getHours())} size={92} />
           {due.length > 0 ? (
             <>
               <Txt kind="label" color={c.accent}>Time for your medicine</Txt>

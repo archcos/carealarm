@@ -1,7 +1,7 @@
 // Run: npm test   (Node's built-in runner; strips TS types natively)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dayDoses, dayState, describeRepeat, doseKey, dueDoses, fallbackMed, nextDose, planRings, RETRY_MIN, todayDoses, type DoseRow, type Med } from './schedule.ts';
+import { dayDoses, dayState, describeRepeat, doseKey, dueDoses, fallbackMed, mascotMood, nextDose, planRings, RETRY_MIN, soundIsRight, todayDoses, type DoseRow, type Med } from './schedule.ts';
 
 const at = (h: number, m = 0, dayOffset = 0) => new Date(2026, 11, 8 + dayOffset, h, m).getTime();
 const med: Med = { id: 'm1', name: 'Metformin', dose: '500mg', times: ['08:00', '20:00'] };
@@ -125,4 +125,24 @@ test('dayDoses: taken, missed, waiting, later, skipped', () => {
   assert.equal(dayState([{ state: 'taken' }, { state: 'missed' }]), 'missed');
   assert.equal(dayState([{ state: 'taken' }, { state: 'skipped' }]), 'taken');
   assert.equal(dayState([]), undefined);
+});
+
+test('soundIsRight: a ring armed with the normal tone speaks as soon as the phone can', () => {
+  assert.equal(soundIsRight('Take Metformin', 'Take Metformin', true), true);
+  assert.equal(soundIsRight(undefined, 'Take Metformin', true), false);
+  assert.equal(soundIsRight(undefined, 'Take Metformin', false), true); // cannot speak: do not arm it again on every sync
+  assert.equal(soundIsRight('Take Metformin', 'Take Metformin', false), true); // it already has its own copy
+  assert.equal(soundIsRight('Take Metformin', 'Take Aspirin', false), false); // renamed: the old name is worse than a tone
+  assert.equal(soundIsRight(undefined, undefined, false), true); // the second ring
+});
+
+test('mascotMood: rings when due, worries after a miss, celebrates a finished day', () => {
+  const mood = (states: Parameters<typeof mascotMood>[0][number]['state'][], hour = 12) => mascotMood(states.map((state) => ({ state })), hour);
+  assert.equal(mood([]), 'hello');
+  assert.equal(mood(['taken', 'later']), 'calm');
+  assert.equal(mood(['past', 'due', 'later']), 'ring');
+  assert.equal(mood(['taken', 'past', 'later']), 'worried');
+  assert.equal(mood(['past', 'taken', 'later']), 'calm');
+  assert.equal(mood(['taken', 'taken'], 23), 'happy');
+  assert.equal(mood(['later'], 23), 'sleepy');
 });

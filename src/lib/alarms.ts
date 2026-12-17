@@ -7,7 +7,7 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import AlarmScheduler, { type AlarmScheduleInput } from 'react-native-alarm-scheduler';
 
-import { DAYS_AHEAD, doseKey, DUE_WINDOW_MIN, planRings, type Ring } from './schedule';
+import { DAYS_AHEAD, doseKey, DUE_WINDOW_MIN, planRings, soundIsRight, type Ring } from './schedule';
 import { load, save, type AlarmRef, type LocalMed } from './store';
 import { speechFile, spokenText } from './voice';
 
@@ -45,6 +45,7 @@ async function armRings() {
     const med = meds.find((m) => m.id === r.medId)!;
     return r.speak ? med.audioUri ?? spokenText(med) : undefined;
   };
+  const uriOf = (r: Ring) => r.speak ? meds.find((m) => m.id === r.medId)!.audioUri ?? speech[soundOf(r)!] : undefined; // undefined = the normal tone
   const perm = await AlarmScheduler.getPermissionsAsync();
   // iOS < 26, or AlarmKit denied: notifications are the only way left to reach the patient
   if (Platform.OS === 'ios' && !perm.canScheduleExactAlarms) return armNotifications(meds, caregiver ? new Map() : wanted);
@@ -57,7 +58,7 @@ async function armRings() {
     // ringing, or still answerable: cancelling would cut off a live call. Older ones go, with their copy of the sound.
     if (a.timestamp <= now && a.timestamp > now - DUE_WINDOW_MIN * 60_000) continue;
     const want = ref && wanted.get(ringKey(ref));
-    if (want && ref.sound === soundOf(want)) { // already armed, with the right sound
+    if (want && soundIsRight(ref.plays, soundOf(want), !!uriOf(want))) { // already armed
       wanted.delete(want.key);
       continue;
     }
@@ -81,16 +82,19 @@ async function armRings() {
         secondaryButtonBehavior: 'openApp',
         stopIntentBehavior: 'recordOnly', // a stop is not a confirmation: the retry ring stays armed
       },
-      android: { alertBody: med.dose || (caregiver ? 'Tap Open' : 'Tap Answer'), maxRingDurationSeconds: 60 }, // rings like a call, then "missed"
+      android: {
+        alertBody: med.dose || (caregiver ? 'Tap Open' : 'Tap Answer'),
+        maxRingDurationSeconds: 60, // rings like a call, then "missed"
+        metadata: { mood: r.speak ? 'ring' : 'worried' }, // the mascot's face (plugins/with-mascot.js): worried when nobody answered the first ring
+      },
     };
-    const sound = soundOf(r);
-    const soundUri = sound && (speech[sound] ?? med.audioUri);
+    const soundUri = uriOf(r);
     await AlarmScheduler.scheduleAlarmAsync({ ...alarmInput, soundUri }).catch((e) => {
       if (!soundUri) throw e;
       console.warn('ring sound', e);
       return AlarmScheduler.scheduleAlarmAsync(alarmInput); // an unreadable recording must not cost the reminder
     });
-    index[id] = { medId: r.medId, doseAt: r.doseAt, at: r.at, sound };
+    index[id] = { medId: r.medId, doseAt: r.doseAt, at: r.at, plays: soundUri && soundOf(r) };
   }
   save('alarms', index);
 }

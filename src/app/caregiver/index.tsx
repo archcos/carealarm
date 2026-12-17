@@ -3,9 +3,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, AppState, Linking, View } from 'react-native';
 
 import { Greeting } from '@/components/greeting';
+import { Mascot } from '@/components/mascot';
 import { SaveAccount } from '@/components/save-account';
 import { useTheme } from '@/components/theme';
-import { Avatar, Button, Field, Group, Hero, Icon, Notice, Row, Screen, Section, Txt } from '@/components/ui';
+import { Avatar, Button, Field, Group, Hero, Notice, Row, Screen, Section, Txt } from '@/components/ui';
 import { myId, supabase } from '@/lib/supabase';
 import { registerPush, sync } from '@/lib/sync';
 import { called } from '@/lib/titles';
@@ -82,7 +83,7 @@ export default function Caregiver() {
         <Notice text="We could not check your alerts. You may miss some." button={checking ? 'Checking…' : 'Try again'} onPress={allow} />
       )}
       <Hero>
-        <Icon name="heart" size={26} color={c.accent} />
+        <Mascot mood="love" size={104} />
         <Txt kind="title" color={c.onHero} style={{ marginTop: 6 }}>
           {patients?.length ? `Caring for ${patients.length === 1 ? patients[0].name || '1 person' : `${patients.length} people`}` : 'Care from anywhere'}
         </Txt>

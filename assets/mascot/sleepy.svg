@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 140 1024 800" stroke-linecap="round" stroke-linejoin="round">
+<title>Mochi, sleepy</title>
+<defs><path id="body" d="M512 300C720 300 866 470 874 680C880 850 760 900 512 900C264 900 144 850 150 680C158 470 304 300 512 300Z"/><clipPath id="in"><use href="#body"/></clipPath></defs>
+<g fill="#FFF" stroke="#FFF" stroke-width="50"><path d="M270 440L282 236L440 330Z"/><path d="M754 440L742 236L584 330Z"/></g>
+<g fill="#FFB8C9" stroke="#FFB8C9" stroke-width="26"><path d="M298 356L304 272L372 320Z"/><path d="M726 356L720 272L652 320Z"/></g>
+<use href="#body" fill="#FFF"/><path clip-path="url(#in)" d="M130 800C300 880 724 880 894 800V920H130Z" fill="#DCEDE6"/>
+<path d="M496 538H528Q536 538 531 545L518 559Q512 565 506 559L493 545Q488 538 496 538Z" fill="#F58CA6"/><g fill="#FFB8C9"><ellipse cx="290" cy="598" rx="46" ry="28"/><ellipse cx="734" cy="598" rx="46" ry="28"/></g><path d="M334 516Q376 556 418 516M606 516Q648 556 690 516" fill="none" stroke="#06382F" stroke-width="16"/><ellipse cx="512" cy="588" rx="13" ry="16" fill="#06382F"/>
+<ellipse cx="420" cy="790" rx="58" ry="46" fill="#FFF" stroke="#BFDCD1" stroke-width="12"/><ellipse cx="604" cy="790" rx="58" ry="46" fill="#FFF" stroke="#BFDCD1" stroke-width="12"/><g fill="none" stroke="#FFD166" stroke-width="22"><path d="M800 300H870L800 376H870"/><path d="M904 180H992L904 276H992"/></g>
+</svg>

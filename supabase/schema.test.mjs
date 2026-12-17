@@ -257,7 +257,38 @@ await db.exec(`update doses set status = 'missed'`);
 await as(P, `insert into doses (medication_id, scheduled_at, patient_id, status, acted_at) values ($1, date_trunc('minute', now() - interval '1 hour'), $2, 'taken', now())
   on conflict (medication_id, scheduled_at) do update set status = excluded.status, acted_at = excluded.acted_at`, [med, P]);
 await db.exec(`select alert_missed_doses()`);
-assert.equal((await db.query(`select count(*)::int n from net.sent`)).rows[0].n, 1); // no second alert
+assert.deepEqual((await db.query(`select body->0->>'title' t from net.sent`)).rows.map((r) => r.t), ['Medicine not confirmed', 'Lola Rosa took Metformin 500mg']); // no second alert
+
+// the patient takes a dose: caregivers see the day's progress and what comes next. In a time zone where it is noon now
+const utcHour = (await db.query(`select extract(hour from now() at time zone 'UTC')::int h`)).rows[0].h;
+const noon = `Etc/GMT${utcHour > 12 ? '+' : '-'}${Math.abs(12 - utcHour)}`;
+await db.exec(`begin; delete from doses; delete from net.sent; update profiles set tz = '${noon}' where id = '${P}';
+  update medications set times = '{08:00,18:00}', weekdays = null, every_days = 1, start_date = null, end_date = null, skip_dates = '{}', updated_at = now() - interval '1 day';
+  insert into medications (patient_id, name, times, updated_at) values ('${P}', 'Aspirin', '{18:00}', now() - interval '1 day'), ('${P}', 'Added just now', '{07:00}', now())`);
+const take = async (uid, name, time, ago = 0) => {
+  await db.exec(`delete from net.sent`);
+  await as(uid, `insert into doses (medication_id, scheduled_at, patient_id, status, acted_at)
+    select id, ((now() at time zone $3)::date - $4::int + $2::time) at time zone $3, patient_id, 'taken', now() from medications where name = $1
+    on conflict (medication_id, scheduled_at) do update set status = excluded.status`, [name, time, noon, ago]);
+  return (await db.query(`select body from net.sent`)).rows.flatMap((r) => r.body);
+};
+const [first, ...others] = await take(P, 'Metformin', '08:00');
+assert.equal(others.length, 0);
+assert.equal(first.to, 'ExponentPushToken[abc]');
+assert.equal(first.title, 'Lola Rosa took Metformin 500mg');
+assert.equal(first.body, '1/3 taken today. Next: Aspirin, Metformin 500mg at 6:00 PM.');
+assert.deepEqual(first.data, { patientId: P });
+assert.equal((await take(P, 'Metformin', '08:00')).length, 0); // uploaded twice
+assert.equal((await take(P, 'Metformin', '08:00', 2)).length, 0); // uploaded days late
+assert.equal((await take(P, 'Aspirin', '18:00'))[0].body, '2/3 taken today. Next: Metformin 500mg at 6:00 PM.');
+assert.equal((await take(P, 'Metformin', '18:00'))[0].body, '3/3 taken today. All done!');
+await db.exec(`update doses set status = 'missed' where scheduled_at > now(); delete from net.sent`);
+await as(C, `update doses set status = 'taken' where status = 'missed'`); // the caregiver marks them
+assert.equal((await db.query(`select * from net.sent`)).rows.length, 0);
+await db.exec(`update doses set status = 'missed' where scheduled_at > now(); alter table net.sent rename to broken`);
+await as(P, `update doses set status = 'taken' where status = 'missed'`); // pushes fail: the doses are still saved
+assert.equal((await db.query(`select * from doses where status <> 'taken'`)).rows.length, 0);
+await db.exec('rollback');
 
 // storage policies
 await db.exec(`reset role`);

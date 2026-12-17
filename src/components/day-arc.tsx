@@ -35,7 +35,7 @@ export function DayArc({ doses, now, children }: { doses: { doseAt: number; take
           </View>
         </View>
       )}
-      <View style={{ alignItems: 'center', paddingTop: 64, paddingHorizontal: 24, gap: 2 }}>{children}</View>
+      <View style={{ alignItems: 'center', paddingTop: 36, paddingHorizontal: 24, gap: 2 }}>{children}</View>
     </View>
   );
 }

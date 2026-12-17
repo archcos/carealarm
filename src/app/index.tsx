@@ -5,6 +5,7 @@ import { Image, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AccountList } from '@/components/account-list';
+import { Mascot } from '@/components/mascot';
 import { useTheme } from '@/components/theme';
 import { Button, gradient, Icon, Rings, Txt } from '@/components/ui';
 import { load } from '@/lib/store';
@@ -32,6 +33,7 @@ export default function Welcome() {
               </Pressable>
             </View>
             <View style={{ gap: 8 }}>
+              <Mascot mood="hello" size={150} />
               <Txt kind="display" color={c.onHero}>Every dose,{'\n'}<Txt kind="display" accessibilityRole="none" color={c.accent}>right on time.</Txt></Txt>
               <Txt color={c.onHeroMuted}>Medicine reminders that call you.</Txt>
             </View>

@@ -102,6 +102,9 @@ export function planRings(meds: Med[], log: DoseLog, now: number, days = DAYS_AH
   return rings.sort((a, b) => a.at - b.at);
 }
 
+/** Can an armed ring stay as it is? Not with the wrong sound, nor with the normal tone once the wanted sound can be played. */
+export const soundIsRight = (plays: string | undefined, wanted: string | undefined, canPlay: boolean) => plays === wanted || (!plays && !canPlay);
+
 /** Doses whose time has come, not yet confirmed, and still inside the window before they count as missed. */
 export function dueDoses<M extends Med>(meds: M[], log: DoseLog, now: number) {
   return meds
@@ -130,6 +133,16 @@ export function todayDoses<M extends Med>(meds: M[], log: DoseLog, now: number) 
     // a medicine added or changed this afternoon was not skipped this morning
     .filter(({ med, doseAt, state }) => state !== 'past' || !med.updated_at || doseAt >= Date.parse(med.updated_at))
     .sort((a, b) => a.doseAt - b.doseAt);
+}
+
+/** How the mascot feels about today's doses (from todayDoses). One taken dose is enough to cheer it up after a missed one. */
+export function mascotMood(doses: { state: 'taken' | 'later' | 'due' | 'past' }[], hour: number) {
+  const last = doses.filter((d) => d.state !== 'later').at(-1)?.state;
+  return doses.some((d) => d.state === 'due') ? 'ring' as const
+    : last === 'past' ? 'worried' as const
+    : doses.length > 0 && doses.every((d) => d.state === 'taken') ? 'happy' as const
+    : hour >= 21 || hour < 6 ? 'sleepy' as const
+    : doses.length > 0 ? 'calm' as const : 'hello' as const;
 }
 
 export type DoseRow = { medication_id: string; scheduled_at: string; status: 'pending' | 'taken' | 'snoozed' | 'missed'; acted_at: string | null };

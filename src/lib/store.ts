@@ -7,7 +7,7 @@ import type { DoseLog, Med } from './schedule';
 export type LocalMed = Med & { audioUri?: string; videoUri?: string; patient_id?: string; patientName?: string /* caregiver only */ };
 export type Reminder = 'notification' | 'alarm';
 export type OutboxRow = { medication_id: string; scheduled_at: string; status: 'taken' | 'snoozed'; acted_at: string };
-export type AlarmRef = { medId: string; doseAt: number; at: number; sound?: string /* the recording or sentence it rings with */ };
+export type AlarmRef = { medId: string; doseAt: number; at: number; plays?: string /* the recording or sentence it really rings with; none = the normal tone */ };
 export type Role = 'patient' | 'caregiver';
 export type Account = { id: string; role: Role; name: string; email?: string; refresh_token: string };
 export type LateTaking = 'off' | 'now' | 'any'; // a missed dose may be marked: never, as taken just now, at any time
