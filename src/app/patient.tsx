@@ -5,13 +5,13 @@ import AlarmScheduler, { type AlarmPermissionResponse } from 'react-native-alarm
 
 import { Calendar } from '@/components/calendar';
 import { CallList } from '@/components/call-list';
-import { DayArc } from '@/components/day-arc';
+import { DoseList } from '@/components/dose-list';
 import { Greeting } from '@/components/greeting';
-import { Mascot } from '@/components/mascot';
 import { MedList } from '@/components/med-list';
 import { SaveAccount } from '@/components/save-account';
+import { Sky } from '@/components/sky';
 import { useTheme } from '@/components/theme';
-import { Avatar, Button, Card, Group, Hero, IconTile, Notice, Row, Screen, Section, TabBar, Txt, type IconName } from '@/components/ui';
+import { Avatar, Button, Card, Group, IconTile, Notice, Row, Screen, Section, TabBar, Txt, type IconName } from '@/components/ui';
 import { syncAlarms } from '@/lib/alarms';
 import { registerCallPush } from '@/lib/calls';
 import { allowAlarms, allowNotifications } from '@/lib/permissions';
@@ -89,11 +89,11 @@ export default function Patient() {
   const tomorrow = new Date(now);
   tomorrow.setDate(tomorrow.getDate() + 1);
   const nextDay = nextDate && (nextDate === toDay(new Date(now)) ? 'Today' : nextDate === toDay(tomorrow) ? 'Tomorrow' : formatDay(nextDate));
-  const look: Record<(typeof today)[number]['state'], [IconName, string | undefined, string]> = {
+  const look: Record<(typeof today)[number]['state'], [IconName, string, string]> = {
     taken: ['check', c.good, 'Taken'],
     due: ['alarm', c.warn, 'Take it now'],
-    later: ['clock', undefined, 'Coming up'],
-    past: ['warning', c.muted, 'Not confirmed'],
+    later: ['clock', c.muted, 'Coming up'],
+    past: ['warning', c.warn, 'Not confirmed'],
   };
   // one at a time, the one that matters most first
   const problem: [string, string, () => Promise<unknown>] | undefined = !perm ? undefined
@@ -104,40 +104,39 @@ export default function Patient() {
     : undefined;
 
   return (
-    <Screen top page={tab} footer={<TabBar tabs={TABS} value={tab} onChange={setTab} />}>
-      <Greeting title={tab === 'today' ? undefined : TABS[tab][1]} />
-      {tab === 'today' && <SaveAccount />}
-      {tab === 'today' && problem && <Notice text={problem[0]} button={problem[1]} onPress={() => fix(problem[2])} />}
-
-      {(tab === 'today' || due.length > 0) && <Hero style={{ paddingHorizontal: 12 }}>
-        <DayArc now={now} doses={today.map((d) => ({ doseAt: d.doseAt, taken: d.state === 'taken' }))}>
-          <Mascot mood={due.length > 0 ? 'ring' : mascotMood(today, new Date(now).getHours())} size={92} />
+    <Screen page={tab} footer={<TabBar tabs={TABS} value={tab} onChange={setTab} />} sky={(
+      <>
+        <Greeting title={tab === 'today' ? undefined : TABS[tab][1]} />
+        {(tab === 'today' || due.length > 0) && <Sky mood={due.length > 0 ? 'ring' : mascotMood(today, new Date(now).getHours())}>
           {due.length > 0 ? (
             <>
-              <Txt kind="label" color={c.accent}>Time for your medicine</Txt>
+              <Txt kind="heading" color={c.onHero}>Time for your medicine</Txt>
               <Txt kind="display" color={c.onHero}>{clock(due[0].doseAt)}</Txt>
             </>
           ) : next ? (
             <>
-              <Txt kind="label" color={c.accent}>{nextDay} · {until(next.doseAt - now)}</Txt>
+              <Txt color={c.onHeroMuted}>{nextDay} · {until(next.doseAt - now)}</Txt>
               <Txt kind="display" color={c.onHero}>{clock(next.doseAt)}</Txt>
-              <Txt kind="heading" color={c.onHero} center>{next.med.name} {next.med.dose}</Txt>
+              <Txt kind="heading" color={c.onHero}>{next.med.name} {next.med.dose}</Txt>
             </>
           ) : meds.length > 0 ? (
-            <Txt kind="title" color={c.onHero} center>No more medicine planned</Txt>
+            <Txt kind="title" color={c.onHero}>No more medicine planned</Txt>
           ) : (
             <>
-              <Txt kind="title" color={c.onHero} center>No medicines yet</Txt>
-              <Txt color={c.onHeroMuted} center>{caregivers.length ? 'Your caregiver adds them for you.' : 'Share your code with your caregiver. They add them for you.'}</Txt>
+              <Txt kind="title" color={c.onHero}>No medicines yet</Txt>
+              <Txt color={c.onHeroMuted}>{caregivers.length ? 'Your caregiver adds them for you.' : 'Share your code with your caregiver. They add them for you.'}</Txt>
             </>
           )}
-        </DayArc>
-        {!meds.length && !caregivers.length && <Button icon="share" kind="accent" label="Show my code" style={{ marginTop: 8 }} onPress={() => setTab('people')} />}
-        {due.map(({ med, doseAt }) => (
-          <Button key={med.id + doseAt} icon="pill" kind="accent" size="lg" label={`Take ${med.name}`} style={{ marginTop: 8 }}
-            onPress={() => router.push({ pathname: '/call', params: { medId: med.id, doseAt: String(doseAt) } })} />
-        ))}
-      </Hero>}
+        </Sky>}
+      </>
+    )}>
+      {due.map(({ med, doseAt }) => (
+        <Button key={med.id + doseAt} icon="pill" size="lg" label={`Take ${med.name}`}
+          onPress={() => router.push({ pathname: '/call', params: { medId: med.id, doseAt: String(doseAt) } })} />
+      ))}
+      {tab === 'today' && !meds.length && !caregivers.length && <Button icon="share" label="Show my code" onPress={() => setTab('people')} />}
+      {tab === 'today' && <SaveAccount />}
+      {tab === 'today' && problem && <Notice text={problem[0]} button={problem[1]} onPress={() => fix(problem[2])} />}
 
       {tab === 'calendar' && account && <Calendar patientId={account} meds={meds} log={log} onTake={take} />}
 
@@ -146,7 +145,7 @@ export default function Patient() {
           {canEdit && <Button label="Add medicine" icon="add" onPress={() => openMed()} />}
           {meds.length > 0
             ? <MedList meds={meds} onOpen={canEdit ? (m) => openMed(m.id) : undefined} />
-            : <Txt muted style={{ marginLeft: 4 }}>No medicines yet.</Txt>}
+            : <Txt muted>No medicines yet.</Txt>}
           <Group>
             <Row left={<IconTile name={canEdit ? 'unlock' : 'lock'} />} title={canEdit ? 'You can edit your medicines' : 'Medicines are locked'}
               subtitle={canEdit ? `Until ${formatMoment(editUntil)}` : 'To add or change one, ask your caregiver to allow it.'} />
@@ -157,13 +156,11 @@ export default function Patient() {
       {tab === 'today' && today.length > 0 && (
         <>
           <Section>Today's medicines</Section>
-          <Group>
-            {today.map(({ med, doseAt, state }) => {
-              const mark = state === 'past' ? take(med, doseAt) : undefined; // a due dose has its button above
-              return <Row key={med.id + doseAt} left={<IconTile name={look[state][0]} color={look[state][1]} />} title={`${med.name} ${med.dose}`.trim()}
-                subtitle={`${clock(doseAt)} · ${look[state][2]}`} right={mark && <Button size="sm" label="I took it" onPress={mark} />} />;
-            })}
-          </Group>
+          <DoseList doses={today.map(({ med, doseAt, state }) => {
+            const mark = state === 'past' ? take(med, doseAt) : undefined; // a due dose has its button above
+            const [icon, color, status] = look[state];
+            return { med, doseAt, icon, color, status, right: mark && <Button size="sm" label="I took it" onPress={mark} /> };
+          })} />
         </>
       )}
 
@@ -180,7 +177,7 @@ export default function Patient() {
         <Txt>{caregivers.length ? 'Share this code to add another caregiver. You can have up to 3.' : 'Nobody yet. Share this code to connect.'}</Txt>
         <View style={{ flexDirection: 'row', gap: 5 }} accessible accessibilityLabel={`Your code: ${code ? code.split('').join(' ') : 'loading'}`}>
           {(code ?? '········').split('').map((ch, i) => (
-            <View key={i} style={{ flex: 1, height: 42, borderRadius: Math.min(r.tile, 10), borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: c.tint }}>
+            <View key={i} style={{ flex: 1, height: 48, borderRadius: r.tile, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: c.tint }}>
               <Txt kind="heading" color={c.primary}>{ch}</Txt>
             </View>
           ))}

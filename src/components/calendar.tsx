@@ -2,14 +2,13 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 
+import { DoseList } from '@/components/dose-list';
 import { useTheme } from '@/components/theme';
-import { Button, Card, Group, Icon, IconTile, Row, Txt, type IconName } from '@/components/ui';
+import { Button, Card, Icon, Txt, type IconName } from '@/components/ui';
 import { dayDoses, dayState, formatDay, formatTaken, toDay, weekdayName, type DayState, type DoseLog, type DoseRow, type Med } from '@/lib/schedule';
 import { supabase } from '@/lib/supabase';
 
-const clock = (at: number | string) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-
-/** A month of medicine: taken, missed, not yet or skipped. Tap a day for its doses. `todayOnly` shows just today's, without skipping. `onSkip` (caregiver) lets a coming day be skipped. `onTake` gives what marking an unconfirmed dose as taken does, if that is allowed. */
+/** A month of medicine: taken, missed, not yet or skipped. Tap a day for its doses. `todayOnly` shows just today's, without skipping. `onSkip` (caregiver) lets a coming day be skipped. `onTake` gives what marking an unconfirmed dose as taken does, if that is allowed; a caregiver can also change a taken one. */
 export function Calendar({ patientId, meds, log = {}, todayOnly, onSkip, onTake }: {
   patientId: string; meds: Med[]; log?: DoseLog; todayOnly?: boolean; onSkip?: (med: Med, day: string, skip: boolean) => void;
   onTake?: (med: Med, doseAt: number) => (() => void) | undefined;
@@ -79,7 +78,7 @@ export function Calendar({ patientId, meds, log = {}, todayOnly, onSkip, onTake 
         </View>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {[0, 1, 2, 3, 4, 5, 6].map((i) => (
-            <View key={i} aria-hidden style={{ width: '14.28%' }}><Txt kind="label" muted center style={{ fontSize: 11 }}>{weekdayName(i)}</Txt></View>
+            <View key={i} aria-hidden style={{ width: '14.28%' }}><Txt kind="label" muted center style={{ fontSize: 12 }}>{weekdayName(i)}</Txt></View>
           ))}
           <View style={{ width: `${month.getDay() * 14.28}%` }} />
           {days.map((date) => {
@@ -88,7 +87,7 @@ export function Calendar({ patientId, meds, log = {}, todayOnly, onSkip, onTake 
             return (
               <Pressable key={day} accessibilityRole="button" accessibilityState={{ selected: day === picked }} onPress={() => setPicked(day)}
                 accessibilityLabel={`${formatDay(day)}: ${state ? look[state][1] : 'no medicine'}`}
-                style={{ width: '14.28%', height: 50, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: Math.min(r.tile, 12), backgroundColor: day === picked ? c.tint : undefined }}>
+                style={{ width: '14.28%', height: 50, alignItems: 'center', justifyContent: 'center', gap: 2, borderRadius: r.tile, backgroundColor: day === picked ? c.tint : undefined }}>
                 <Txt kind={day === today ? 'heading' : 'small'} color={day === today ? c.primary : undefined} maxFontSizeMultiplier={1}>{date.getDate()}</Txt>
                 <View style={{ height: 16 }}>{state && <Icon name={look[state][0]} size={16} color={look[state][2]} />}</View>
               </Pressable>
@@ -102,18 +101,16 @@ export function Calendar({ patientId, meds, log = {}, todayOnly, onSkip, onTake 
         </View>
       </Card>}
 
-      {pickedDate && <Txt kind="label" muted style={{ marginLeft: 4 }}>{formatDay(picked)}{doses.length ? '' : ' · No medicine'}</Txt>}
+      {pickedDate && <Txt kind="heading" style={{ marginTop: 12 }}>{formatDay(picked)}{doses.length ? '' : ' · No medicine'}</Txt>}
       {doses.length > 0 && (
-        <Group>
-          {doses.map(({ med, doseAt, state, actedAt }) => {
-            const take = state === 'missed' || state === 'waiting' ? onTake?.(med, doseAt) : undefined;
-            return <Row key={med.id + doseAt} left={<IconTile name={look[state][0]} color={look[state][2]} />} title={`${med.name} ${med.dose}`.trim()}
-              subtitle={`${clock(doseAt)} · ${look[state][1]}${state === 'taken' && actedAt ? ` at ${formatTaken(actedAt, doseAt)}` : ''}`}
-              right={take ? <Button size="sm" label={onSkip ? 'Mark taken' : 'I took it'} onPress={take} />
+        <DoseList doses={doses.map(({ med, doseAt, state, actedAt }) => {
+            const take = state === 'missed' || state === 'waiting' || (onSkip && state === 'taken') ? onTake?.(med, doseAt) : undefined;
+            const [icon, word, color] = look[state];
+            return { med, doseAt, icon, color, status: state === 'taken' && actedAt ? `${word} at ${formatTaken(actedAt, doseAt)}` : word,
+              right: take ? <Button size="sm" kind={state === 'taken' ? 'soft' : 'primary'} label={!onSkip ? 'I took it' : state === 'waiting' ? 'Mark' : 'Change'} onPress={take} />
                 : onSkip && !todayOnly && picked >= today && (state === 'skipped' || state === 'later')
-                ? <Button size="sm" kind="soft" label={state === 'skipped' ? 'Undo skip' : 'Skip day'} onPress={() => skip(med, state !== 'skipped')} /> : undefined} />;
-          })}
-        </Group>
+                ? <Button size="sm" kind="soft" label={state === 'skipped' ? 'Undo skip' : 'Skip day'} onPress={() => skip(med, state !== 'skipped')} /> : undefined };
+          })} />
       )}
     </>
   );

@@ -2,7 +2,7 @@ import { Pressable, View } from 'react-native';
 
 import { LookPreview, TextSizePicker, VisionPicker } from '@/components/look-pickers';
 import { useTheme } from '@/components/theme';
-import { gradient, Icon, Screen, Section, Segmented, TextButton, Txt } from '@/components/ui';
+import { Icon, Screen, Section, Segmented, TextButton, Txt } from '@/components/ui';
 import { DEFAULT_LOOK, THEMES, type ThemeId } from '@/lib/look';
 
 /** Every choice applies at once, to the whole app. */
@@ -26,7 +26,7 @@ export default function Appearance() {
             <Pressable key={id} accessibilityRole="radio" accessibilityLabel={THEMES[id].name} accessibilityState={{ checked: selected }} onPress={() => setLook({ theme: id })}
               style={({ pressed }) => ({ flexBasis: '30%', flexGrow: 1, gap: 6, alignItems: 'center', opacity: pressed ? 0.7 : 1 })}>
               <View style={{ width: '100%', padding: 3, borderWidth: 2, borderColor: selected ? c.primary : 'transparent', borderRadius: r.card, borderCurve: 'continuous' }}>
-                <View style={{ height: 64, borderRadius: Math.max(r.card - 5, 2), borderCurve: 'continuous', backgroundImage: gradient(THEMES[id].hero), alignItems: 'center', justifyContent: 'center' }}>
+                <View style={{ height: 64, borderRadius: Math.max(r.card - 5, 2), borderCurve: 'continuous', backgroundColor: THEMES[id].hero[1], alignItems: 'center', justifyContent: 'center' }}>
                   <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: THEMES[id].accent, alignItems: 'center', justifyContent: 'center' }}>
                     {selected && <Icon name="check" size={17} color={c.onAccent} />}
                   </View>

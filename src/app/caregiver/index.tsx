@@ -3,10 +3,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, AppState, Linking, View } from 'react-native';
 
 import { Greeting } from '@/components/greeting';
-import { Mascot } from '@/components/mascot';
 import { SaveAccount } from '@/components/save-account';
+import { Sky } from '@/components/sky';
 import { useTheme } from '@/components/theme';
-import { Avatar, Button, Field, Group, Hero, Notice, Row, Screen, Section, Txt } from '@/components/ui';
+import { Avatar, Button, Field, Group, IconTile, Notice, Row, Screen, Section, Txt } from '@/components/ui';
 import { myId, supabase } from '@/lib/supabase';
 import { registerPush, sync } from '@/lib/sync';
 import { called } from '@/lib/titles';
@@ -16,6 +16,7 @@ type Patient = { id: string; name: string /* with what the caregiver calls them 
 export default function Caregiver() {
   const { c } = useTheme();
   const [patients, setPatients] = useState<Patient[]>();
+  const [missed, setMissed] = useState<Record<string, number>>({}); // patient id -> doses missed today
   const [code, setCode] = useState('');
   const [adding, setAdding] = useState(false);
   const [alerts, setAlerts] = useState<'on' | 'off' | 'failed'>('on');
@@ -29,10 +30,22 @@ export default function Caregiver() {
       .from('links')
       .select('patient_title, profiles!links_patient_id_fkey(id, name, last_seen)')
       .eq('caregiver_id', id);
-    if (data) setPatients(data.map((l: any) => ({ ...l.profiles, name: called(l.profiles.name, l.patient_title, '') })));
+    if (!data) return;
+    setPatients(data.map((l: any) => ({ ...l.profiles, name: called(l.profiles.name, l.patient_title, '') })));
+    // shortcut: today in this phone's time zone, like dayDoses(); use profiles.tz if caregivers live in another one
+    const { data: doses } = await supabase.from('doses').select('patient_id').eq('status', 'missed')
+      .in('patient_id', data.map((l: any) => l.profiles.id)).gte('scheduled_at', new Date(new Date().setHours(0, 0, 0, 0)).toISOString());
+    if (!doses) return; // offline: keep what is shown
+    const count: Record<string, number> = {};
+    for (const d of doses) count[d.patient_id] = (count[d.patient_id] ?? 0) + 1;
+    setMissed(count);
   }, []);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => {
+    load();
+    const sub = AppState.addEventListener('change', (s) => s === 'active' && load()); // a dose may be missed since
+    return () => sub.remove();
+  }, [load]));
   const checkAlerts = useCallback(async (ask: boolean) => {
     try {
       const on = await registerPush(ask);
@@ -68,13 +81,32 @@ export default function Caregiver() {
     load();
   }
 
+  const missedBy = (patients ?? []).filter((p) => missed[p.id]).sort((a, b) => missed[b.id] - missed[a.id]);
+  const others = (patients ?? []).filter((p) => !missed[p.id]);
+  const medicines = (n: number) => (n === 1 ? '1 medicine' : `${n} medicines`);
   const seen = (p: Patient) => p.last_seen
-    ? `Phone last online ${new Date(p.last_seen).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`
+    ? `Last online ${new Date(p.last_seen).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`
     : 'Phone not online yet';
+  const person = (p: Patient) => (
+    <Row key={p.id} left={<Avatar name={p.name || 'Patient'} size={48} />} title={p.name || 'Patient'} subtitle={missed[p.id] ? `Missed ${medicines(missed[p.id])} today\n${seen(p)}` : seen(p)}
+      right={missed[p.id] ? <IconTile name="cross" color={c.bad} /> : undefined}
+      onPress={() => router.push({ pathname: '/caregiver/[patientId]', params: { patientId: p.id, name: p.name } })} />
+  );
 
   return (
-    <Screen top>
-      <Greeting />
+    <Screen sky={(
+      <>
+        <Greeting />
+        <Sky mood={missedBy.length ? 'sad' : 'love'}>
+          <Txt kind="title" color={c.onHero}>
+            {missedBy.length === 1 ? `${missedBy[0].name || 'Your patient'} missed ${medicines(missed[missedBy[0].id])} today`
+              : missedBy.length ? `${missedBy.length} people missed medicine today`
+              : patients?.length ? `Caring for ${patients.length === 1 ? patients[0].name || '1 person' : `${patients.length} people`}` : 'Care from anywhere'}
+          </Txt>
+          <Txt color={c.onHeroMuted}>{missedBy.length ? 'Call to check on them, or mark it if they took it.' : patients?.length ? 'We alert you at medicine time, and if one is missed.' : 'Set their medicines here. Their phone rings like a call.'}</Txt>
+        </Sky>
+      </>
+    )}>
       <SaveAccount />
       {alerts === 'off' && (
         <Notice text="Notifications are off. We can't tell you when it's medicine time." button="Allow notifications" onPress={allow} />
@@ -82,23 +114,16 @@ export default function Caregiver() {
       {alerts === 'failed' && (
         <Notice text="We could not check your alerts. You may miss some." button={checking ? 'Checking…' : 'Try again'} onPress={allow} />
       )}
-      <Hero>
-        <Mascot mood="love" size={104} />
-        <Txt kind="title" color={c.onHero} style={{ marginTop: 6 }}>
-          {patients?.length ? `Caring for ${patients.length === 1 ? patients[0].name || '1 person' : `${patients.length} people`}` : 'Care from anywhere'}
-        </Txt>
-        <Txt color={c.onHeroMuted}>{patients?.length ? 'We alert you at medicine time, and if one is missed.' : 'Set their medicines here. Their phone rings like a call.'}</Txt>
-      </Hero>
-
-      {!!patients?.length && (
+      {!!missedBy.length && (
         <>
-          <Section>People I care for</Section>
-          <Group>
-            {patients.map((p) => (
-              <Row key={p.id} left={<Avatar name={p.name || 'Patient'} />} title={p.name || 'Patient'} subtitle={seen(p)}
-                onPress={() => router.push({ pathname: '/caregiver/[patientId]', params: { patientId: p.id, name: p.name } })} />
-            ))}
-          </Group>
+          <Section>Missed medicine today</Section>
+          <Group>{missedBy.map(person)}</Group>
+        </>
+      )}
+      {!!others.length && (
+        <>
+          <Section>{missedBy.length ? 'Everyone else' : 'People I care for'}</Section>
+          <Group>{others.map(person)}</Group>
         </>
       )}
 

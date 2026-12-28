@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <defs>
+    <radialGradient id="glow"><stop offset=".35" stop-color="#FFF1CC" stop-opacity=".36"/><stop offset=".7" stop-color="#FFF1CC" stop-opacity=".12"/><stop offset="1" stop-color="#FFF1CC" stop-opacity="0"/></radialGradient>
+    <linearGradient id="moon" x1=".2" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#FFFBE6"/><stop offset="1" stop-color="#FFDD8C"/></linearGradient>
+  </defs>
+  <circle cx="200" cy="200" r="200" fill="url(#glow)"/>
+  <path d="M232 92 A112 112 0 1 1 94 236 A92 92 0 0 0 232 92Z" fill="url(#moon)" stroke="url(#moon)" stroke-width="10" stroke-linejoin="round"/>
+  <g fill="#F3C56E" opacity=".55"><circle cx="266" cy="214" r="13"/><circle cx="226" cy="264" r="9"/><circle cx="270" cy="168" r="7"/></g>
+</svg>

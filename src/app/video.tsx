@@ -11,7 +11,7 @@ import RNCallKeep from 'react-native-callkeep';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/components/theme';
-import { Avatar, Backdrop, Button, gradient, RoundButton, Txt } from '@/components/ui';
+import { Avatar, Backdrop, Button, RoundButton, Txt } from '@/components/ui';
 import { callToken, RING_MS, updateCall } from '@/lib/calls';
 import { plan } from '@/lib/plan';
 import { fallbackMed } from '@/lib/schedule';
@@ -189,7 +189,7 @@ function InCall({ name, minutes, ringing, onNoAnswer, onPeerJoined, onPeerLeft, 
       {showVideo ? (
         <VideoTrack trackRef={remoteCam} style={StyleSheet.absoluteFill} objectFit="cover" />
       ) : (
-        <View style={[StyleSheet.absoluteFill, styles.center, { backgroundColor: c.hero[0], backgroundImage: gradient(c.hero) }]}>
+        <View style={[StyleSheet.absoluteFill, styles.center, { backgroundColor: c.hero[0] }]}>
           <Avatar name={peer} size={140} />
         </View>
       )}

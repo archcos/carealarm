@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <defs>
+    <radialGradient id="glow"><stop offset=".4" stop-color="#FFE9A0" stop-opacity=".6"/><stop offset=".7" stop-color="#FFE08A" stop-opacity=".2"/><stop offset="1" stop-color="#FFE08A" stop-opacity="0"/></radialGradient>
+    <linearGradient id="ray" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFB861"/><stop offset="1" stop-color="#FFE07A"/></linearGradient>
+    <linearGradient id="disc" x1=".2" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="#FFEFA0"/><stop offset="1" stop-color="#FFC445"/></linearGradient>
+    <path id="long" d="M200 40 C207 40 216 74 216 88 A16 16 0 0 1 184 88 C184 74 193 40 200 40Z"/>
+    <path id="short" d="M200 66 C205 66 211 84 211 93 A11 11 0 0 1 189 93 C189 84 195 66 200 66Z"/>
+  </defs>
+  <circle cx="200" cy="200" r="200" fill="url(#glow)"/>
+  <g fill="url(#ray)">
+    <use href="#long" transform="rotate(0 200 200)"/>
+    <use href="#long" transform="rotate(40 200 200)"/>
+    <use href="#long" transform="rotate(80 200 200)"/>
+    <use href="#long" transform="rotate(120 200 200)"/>
+    <use href="#long" transform="rotate(160 200 200)"/>
+    <use href="#long" transform="rotate(200 200 200)"/>
+    <use href="#long" transform="rotate(240 200 200)"/>
+    <use href="#long" transform="rotate(280 200 200)"/>
+    <use href="#long" transform="rotate(320 200 200)"/>
+    <use href="#short" transform="rotate(20 200 200)"/>
+    <use href="#short" transform="rotate(60 200 200)"/>
+    <use href="#short" transform="rotate(100 200 200)"/>
+    <use href="#short" transform="rotate(140 200 200)"/>
+    <use href="#short" transform="rotate(180 200 200)"/>
+    <use href="#short" transform="rotate(220 200 200)"/>
+    <use href="#short" transform="rotate(260 200 200)"/>
+    <use href="#short" transform="rotate(300 200 200)"/>
+    <use href="#short" transform="rotate(340 200 200)"/>
+  </g>
+  <circle cx="200" cy="200" r="84" fill="url(#disc)"/>
+  <path d="M277 166 A84 84 0 1 1 130 247 A92 92 0 0 0 277 166Z" fill="#FFA93A" opacity=".45"/>
+</svg>

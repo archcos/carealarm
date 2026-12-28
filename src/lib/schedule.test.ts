@@ -1,7 +1,7 @@
 // Run: npm test   (Node's built-in runner; strips TS types natively)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dayDoses, dayState, describeRepeat, doseKey, dueDoses, fallbackMed, mascotMood, nextDose, planRings, RETRY_MIN, soundIsRight, todayDoses, type DoseRow, type Med } from './schedule.ts';
+import { dayDoses, dayState, describeRepeat, doseKey, dueDoses, fallbackMed, mascotMood, mergeAnswers, nextDose, planRings, RETRY_MIN, soundIsRight, todayDoses, type DoseRow, type Med } from './schedule.ts';
 
 const at = (h: number, m = 0, dayOffset = 0) => new Date(2026, 11, 8 + dayOffset, h, m).getTime();
 const med: Med = { id: 'm1', name: 'Metformin', dose: '500mg', times: ['08:00', '20:00'] };
@@ -97,6 +97,18 @@ test('a skipped day does not ring, is not due and is not listed', () => {
   assert.equal(todayDoses([skipped], {}, at(7)).length, 0);
 });
 
+test('mergeAnswers follows the caregiver, but keeps an answer not uploaded yet', () => {
+  const key = doseKey('m1', at(8)), scheduled_at = new Date(at(8)).toISOString();
+  const row = (status: DoseRow['status']): DoseRow => ({ medication_id: 'm1', scheduled_at, status, acted_at: null });
+  const taken = { [key]: { status: 'taken' as const, at: at(8, 1) } };
+  assert.equal(mergeAnswers({}, [row('taken')], [])[key].status, 'taken');
+  assert.deepEqual(mergeAnswers(taken, [row('taken')], []), taken); // this phone's own time stays
+  const undone = mergeAnswers(taken, [row('missed')], []);
+  assert.deepEqual(undone, {});
+  assert.deepEqual(planRings([med], undone, at(8, 5), 1).map((r) => r.at), [at(8, RETRY_MIN), at(20), at(20, RETRY_MIN)]); // rings again
+  assert.deepEqual(mergeAnswers(taken, [row('missed')], [{ medication_id: 'm1', scheduled_at }]), taken);
+});
+
 test('describeRepeat', () => {
   const say = (m: Partial<Med>) => describeRepeat({ ...med, ...m }, at(7));
   assert.equal(say({}), 'Every day');
@@ -136,13 +148,16 @@ test('soundIsRight: a ring armed with the normal tone speaks as soon as the phon
   assert.equal(soundIsRight(undefined, undefined, false), true); // the second ring
 });
 
-test('mascotMood: rings when due, worries after a miss, celebrates a finished day', () => {
+test('mascotMood: rings when due, worries after a miss, is sad after more, celebrates a finished day', () => {
   const mood = (states: Parameters<typeof mascotMood>[0][number]['state'][], hour = 12) => mascotMood(states.map((state) => ({ state })), hour);
   assert.equal(mood([]), 'hello');
   assert.equal(mood(['taken', 'later']), 'calm');
   assert.equal(mood(['past', 'due', 'later']), 'ring');
   assert.equal(mood(['taken', 'past', 'later']), 'worried');
-  assert.equal(mood(['past', 'taken', 'later']), 'calm');
+  assert.equal(mood(['past', 'taken', 'later']), 'worried');
+  assert.equal(mood(['past', 'taken', 'past', 'later']), 'sad');
+  assert.equal(mood(['past', 'past'], 23), 'sad');
+  assert.equal(mood(['past', 'past', 'due']), 'ring');
   assert.equal(mood(['taken', 'taken'], 23), 'happy');
   assert.equal(mood(['later'], 23), 'sleepy');
 });

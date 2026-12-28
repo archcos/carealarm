@@ -1,6 +1,6 @@
 // Pure: turns the user's appearance choices into colors, sizes and corners. Tested for readable contrast.
 
-// hero = gradient behind white text; primary/bright = buttons in light/dark mode; accent = highlights on the hero
+// hero = the flat sky behind white text, [night, day]; primary/bright = buttons in light/dark mode; accent = highlights on the hero, and the tint of the page
 export const THEMES = {
   care: { name: 'CareAlarm', hero: ['#06382F', '#0F7A5F'], primary: '#0F7A5F', bright: '#6EDBB4', accent: '#FFB8C9' }, // the logo's colors
   sky: { name: 'Sky', hero: ['#12288A', '#2563EB'], primary: '#2457D6', bright: '#93B8FF', accent: '#FFD166' },
@@ -21,15 +21,18 @@ export const VISIONS = {
 } as const satisfies Record<string, { label: string; swatch: string[]; theme: ThemeId; light: string[]; dark: string[] }>;
 export type Vision = keyof typeof VISIONS;
 
+/** What the sky looks like at an `hour` (7.5 = 7:30). */
+export const skyPhase = (hour: number) => (hour < 5 || hour >= 19 ? 'night' : hour < 7 ? 'dawn' : hour < 17 ? 'day' : 'sunset');
+
 const SCALE = { small: 0.92, normal: 1, large: 1.18, huge: 1.36 };
-const CORNERS = { round: { card: 26, control: 99, tile: 14 }, soft: { card: 16, control: 12, tile: 10 }, square: { card: 4, control: 4, tile: 4 } };
+const CORNERS = { round: { card: 20, control: 14, tile: 10 }, soft: { card: 10, control: 8, tile: 6 }, square: { card: 2, control: 2, tile: 2 } };
 
 export type Look = { theme: ThemeId; vision: Vision; mode: 'system' | 'light' | 'dark'; text: keyof typeof SCALE; shape: keyof typeof CORNERS };
 export const DEFAULT_LOOK: Look = { theme: 'care', vision: 'standard', mode: 'system', text: 'normal', shape: 'round' };
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 /** `amount` (0..1) of `tint` mixed into `base`. */
-const mix = (base: string, tint: string, amount: number) => {
+export const mix = (base: string, tint: string, amount: number) => {
   const t = rgb(tint);
   return '#' + rgb(base).map((v, i) => Math.round(v + (t[i] - v) * amount).toString(16).padStart(2, '0')).join('');
 };
@@ -38,7 +41,12 @@ function palette(theme: ThemeId, vision: Vision, dark: boolean) {
   const { hero, accent, primary, bright } = THEMES[theme];
   const [good, bad, warn] = VISIONS[vision][dark ? 'dark' : 'light'];
   const shared = {
-    hero, accent, onHero: '#FFFFFF', onHeroMuted: '#FFFFFFD9', onAccent: '#1B1503', good, bad, warn,
+    hero, accent, onHero: '#FFFFFF', onHeroMuted: mix('#FFFFFF', hero[1], 0.05),
+    
+    // from the top down: one flat color, or a fade at dawn and sunset. All dark enough for white text; glow = the bright line on the horizon, never behind text
+    sky: { dawn: ['#433A6B', '#5F4275', '#7D4A7E'], day: [hero[1]], sunset: ['#6B2440', '#8F3131', '#B2431D'], night: [hero[0]] },
+    glow: { dawn: '#FFB59A', day: undefined, sunset: '#FFA63D', night: undefined },
+    onAccent: '#1B1503', good, bad, warn,
     // call buttons, [circle, icon]: green and red, or white and black when colors are hard to tell apart
     answer: vision === 'standard' ? ['#15803D', '#FFFFFF'] : ['#FFFFFF', '#101010'],
     decline: vision === 'standard' ? ['#DC2626', '#FFFFFF'] : ['#101010', '#FFFFFF'],
@@ -52,7 +60,7 @@ function palette(theme: ThemeId, vision: Vision, dark: boolean) {
       }
     : {
         ...shared, primary, onPrimary: '#FFFFFF',
-        bg: mix('#FAFBFC', primary, 0.045), card: '#FFFFFF', tint: mix('#FFFFFF', primary, 0.09), line: mix('#FFFFFF', primary, 0.16),
+        bg: mix('#FFFFFF', accent, 0.2), card: '#FFFFFF', tint: mix('#FFFFFF', primary, 0.1), line: mix('#FFFFFF', primary, 0.24),
         text: mix('#0C1114', primary, 0.16), muted: mix('#566069', primary, 0.2),
         onStatus: '#FFFFFF',
       };

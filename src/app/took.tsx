@@ -1,8 +1,9 @@
-// "I took it", for a dose that was not confirmed when it rang. The patient answers, or a caregiver for them.
-import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+// "I took it", for a dose that was not confirmed when it rang. The patient answers, or a caregiver for them, who can also say it was not taken.
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { Alert } from 'react-native';
 
+import { Answered, ANSWERED_MS } from '@/components/answered';
 import { Picker } from '@/components/schedule-picker';
 import { Button, Group, IconTile, Row, Screen, Section } from '@/components/ui';
 import { formatDay, formatMoment, formatTime, fromDay, toDay, toTime } from '@/lib/schedule';
@@ -18,18 +19,27 @@ export default function Took() {
   const [at, setAt] = useState(() => new Date(doseAt));
   const [picking, setPicking] = useState<'date' | 'time'>();
   const [busy, setBusy] = useState(false);
+  const [thanks, setThanks] = useState(false);
 
-  async function save(when: Date) {
-    if (when.getTime() > Date.now()) return Alert.alert('That time has not come yet', 'Choose a time that has already passed.');
+  useEffect(() => {
+    if (!thanks) return;
+    const t = setTimeout(() => (router.canGoBack() ? router.back() : router.replace('/')), ANSWERED_MS);
+    return () => clearTimeout(t); // they went back themselves
+  }, [thanks]);
+
+  /** `when` = null: it was not taken (caregiver only). */
+  async function save(when: Date | null) {
+    if (when && when.getTime() > Date.now()) return Alert.alert('That time has not come yet', 'Choose a time that has already passed.');
     setBusy(true);
     if (isCaregiver) {
-      const { data, error } = await supabase.from('doses').update({ status: 'taken', acted_at: when.toISOString() })
+      const { data, error } = await supabase.from('doses').update({ status: when ? 'taken' : 'missed', acted_at: when?.toISOString() ?? null })
         .eq('medication_id', params.medId).eq('scheduled_at', new Date(doseAt).toISOString()).select('medication_id');
       setBusy(false);
       if (error) return Alert.alert('Not saved', 'Check your internet and try again.');
       if (!data.length) return Alert.alert('Not saved', "The patient's phone has not sent this dose yet. It needs to be online first.");
-    } else await recordDose(params.medId, doseAt, 'taken', when.getTime());
-    router.back();
+    } else if (when) await recordDose(params.medId, doseAt, 'taken', when.getTime());
+    if (when) setThanks(true);
+    else router.back();
   }
 
   function pick(to: Date) {
@@ -41,10 +51,18 @@ export default function Took() {
   }
 
   const who = isCaregiver ? 'They' : 'I';
+  if (thanks) return (
+    <>
+      <Stack.Screen options={{ headerShown: false }} />
+      <Answered mood="happy" title={isCaregiver ? 'Good news!' : 'Great job!'} text={`${params.title} taken.`} />
+    </>
+  );
   return (
     <Screen>
+      {isCaregiver && <Stack.Screen options={{ title: 'Taken or not taken' }} />}
       <Group><Row left={<IconTile name="pill" />} title={params.title} subtitle={`Planned for ${formatMoment(doseAt)}`} /></Group>
       <Button size="lg" icon="check" label={`${who} took it now`} disabled={busy} onPress={() => save(new Date())} />
+      {isCaregiver && <Button size="lg" icon="cross" kind="bad" label="They did not take it" disabled={busy} onPress={() => save(null)} />}
 
       {anyTime && (
         <>

@@ -135,11 +135,12 @@ export function todayDoses<M extends Med>(meds: M[], log: DoseLog, now: number) 
     .sort((a, b) => a.doseAt - b.doseAt);
 }
 
-/** How the mascot feels about today's doses (from todayDoses). One taken dose is enough to cheer it up after a missed one. */
+/** How the mascot feels about today's doses (from todayDoses). One unconfirmed dose worries it, more make it sad, until they are marked as taken. */
 export function mascotMood(doses: { state: 'taken' | 'later' | 'due' | 'past' }[], hour: number) {
-  const last = doses.filter((d) => d.state !== 'later').at(-1)?.state;
+  const missed = doses.filter((d) => d.state === 'past').length;
   return doses.some((d) => d.state === 'due') ? 'ring' as const
-    : last === 'past' ? 'worried' as const
+    : missed > 1 ? 'sad' as const
+    : missed ? 'worried' as const
     : doses.length > 0 && doses.every((d) => d.state === 'taken') ? 'happy' as const
     : hour >= 21 || hour < 6 ? 'sleepy' as const
     : doses.length > 0 ? 'calm' as const : 'hello' as const;
@@ -147,6 +148,22 @@ export function mascotMood(doses: { state: 'taken' | 'later' | 'due' | 'past' }[
 
 export type DoseRow = { medication_id: string; scheduled_at: string; status: 'pending' | 'taken' | 'snoozed' | 'missed'; acted_at: string | null };
 export type DayState = 'taken' | 'missed' | 'waiting' | 'later' | 'skipped';
+
+/**
+ * Brings the server's answers into this phone's log: doses taken according to a caregiver or another phone, and taken
+ * ones a caregiver changed to not taken. An answer still in `outbox` stays: the server called it missed without knowing it.
+ */
+export function mergeAnswers(log: DoseLog, rows: DoseRow[], outbox: { medication_id: string; scheduled_at: string }[]): DoseLog {
+  const unsent = new Set(outbox.map((r) => doseKey(r.medication_id, Date.parse(r.scheduled_at))));
+  const merged = { ...log };
+  for (const row of rows) {
+    const key = doseKey(row.medication_id, Date.parse(row.scheduled_at));
+    const taken = log[key]?.status === 'taken';
+    if (row.status === 'taken' && !taken) merged[key] = { status: 'taken', at: Date.parse(row.acted_at ?? row.scheduled_at) };
+    if (row.status === 'missed' && taken && !unsent.has(key)) delete merged[key];
+  }
+  return merged;
+}
 
 /** One calendar day: what happened (`rows`: the server's doses of that day), or what is planned. Past days without a record stay empty. */
 // shortcut: plans in this phone's time zone; use the patient's profiles.tz if caregivers abroad see doses at the wrong hour

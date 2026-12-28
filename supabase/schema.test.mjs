@@ -166,6 +166,7 @@ assert.equal(sent[0].body.length, 1);
 assert.equal(sent[0].body[0].to, 'ExponentPushToken[abc]');
 assert.match(sent[0].body[0].body, /^Lola Rosa has not confirmed Metformin 500mg \(\d{1,2}:\d{2} [AP]M\)$/);
 console.log('push body:', sent[0].body[0].body);
+assert.match(sent[0].body[0].richContent.image, /mascot\/worried\.png$/);
 
 // at medicine time: one push per patient to each caregiver. In a transaction, so now() stays in one minute
 const reminds = async (offset, after = '') => {
@@ -183,6 +184,9 @@ assert.equal(reminder.to, 'ExponentPushToken[abc]');
 assert.equal(reminder.title, "Time for Lola Rosa's medicine");
 assert.match(reminder.body, /^Aspirin, Metformin 500mg \(\d{1,2}:\d{2} [AP]M\)\. Tap to call\.$/);
 assert.deepEqual(reminder.data, { patientId: P });
+assert.match(reminder.richContent.image, /mascot\/ring\.png$/);
+const [long] = await reminds('0 min', `update medications set dose = repeat('x', 60)`);
+assert.ok(long.body.length > 70 && !long.richContent); // the picture would hide part of the text
 assert.equal((await reminds('-1 min')).length, 0);
 assert.equal((await reminds('1 min')).length, 0);
 assert.equal((await reminds('0 min', `update medications set skip_dates = array[(now() at time zone '${tz}')::date]`)).length, 0);
@@ -251,7 +255,10 @@ await db.exec(`delete from net.sent where ctid <> (select min(ctid) from net.sen
 const mark = (uid) => as(uid, `update doses set status = 'taken', acted_at = now() where medication_id = $1 and status = 'missed' returning 1`, [med]);
 assert.equal((await mark(X)).rows.length, 0);
 assert.equal((await mark(C)).rows.length, 1);
-await db.exec(`update doses set status = 'missed'`);
+// and can change it to not taken
+const unmark = (uid) => as(uid, `update doses set status = 'missed', acted_at = null where medication_id = $1 and status = 'taken' returning 1`, [med]);
+assert.equal((await unmark(X)).rows.length, 0);
+assert.equal((await unmark(C)).rows.length, 1);
 
 // late "taken" from the phone overrides "missed"
 await as(P, `insert into doses (medication_id, scheduled_at, patient_id, status, acted_at) values ($1, date_trunc('minute', now() - interval '1 hour'), $2, 'taken', now())
@@ -277,6 +284,7 @@ assert.equal(others.length, 0);
 assert.equal(first.to, 'ExponentPushToken[abc]');
 assert.equal(first.title, 'Lola Rosa took Metformin 500mg');
 assert.equal(first.body, '1/3 taken today. Next: Aspirin, Metformin 500mg at 6:00 PM.');
+assert.match(first.richContent.image, /mascot\/happy\.png$/);
 assert.deepEqual(first.data, { patientId: P });
 assert.equal((await take(P, 'Metformin', '08:00')).length, 0); // uploaded twice
 assert.equal((await take(P, 'Metformin', '08:00', 2)).length, 0); // uploaded days late

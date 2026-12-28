@@ -5,7 +5,9 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { Mascot, type Mood } from '@/components/mascot';
+import { Answered, ANSWERED_MS } from '@/components/answered';
+import type { Mood } from '@/components/mascot';
+import { BigMochi } from '@/components/sky';
 import { useTheme } from '@/components/theme';
 import { Backdrop, Button, Rings, Txt } from '@/components/ui';
 import { stopRinging } from '@/lib/alarms';
@@ -43,7 +45,7 @@ export default function Call() {
     Speech.stop();
     video.pause();
     audio.pause();
-    await Promise.all([saved, new Promise((r) => setTimeout(r, 1800))]);
+    await Promise.all([saved, new Promise((r) => setTimeout(r, ANSWERED_MS))]);
     if (router.canGoBack()) router.back();
     else router.replace('/patient');
   }
@@ -58,28 +60,22 @@ export default function Call() {
   }
 
   if (answer) {
-    return (
-      <Backdrop>
-        <View style={[styles.center, { gap: 16 }]} accessibilityLiveRegion="polite">
-          <Mascot mood={answer === 'taken' ? 'happy' : 'sleepy'} size={240} />
-          <Txt kind="display" color={c.onHero} center>{answer === 'taken' ? 'Great job!' : 'Okay!'}</Txt>
-          <Txt kind="title" color={c.onHeroMuted} center>{answer === 'taken' ? `${med.name} taken.` : `I will ring again in ${SNOOZE_MIN} minutes.`}</Txt>
-        </View>
-      </Backdrop>
-    );
+    return answer === 'taken'
+      ? <Answered mood="happy" title="Great job!" text={`${med.name} taken.`} />
+      : <Answered mood="sleepy" title="Okay!" text={`I will ring again in ${SNOOZE_MIN} minutes.`} />;
   }
 
   return (
     <Backdrop>
       <View style={styles.top}>
-        <Txt kind="heading" color={c.accent}>Medicine time · {new Date(Number(doseAt)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Txt>
+        <Txt kind="heading" color={c.onHero}>Medicine time · {new Date(Number(doseAt)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Txt>
         <Txt kind="display" color={c.onHero} center>{med.name}</Txt>
         <Txt kind="title" color={c.onHeroMuted} center>{med.dose}</Txt>
       </View>
       {med.videoUri ? <VideoView player={video} style={styles.video} contentFit="contain" nativeControls /> : (
         <View style={styles.center}>
-          <Rings size={300} ringing style={{ position: 'absolute' }} />
-          <Mascot mood={mood} size={220} />
+          <Rings size={340} style={{ position: 'absolute' }} />
+          <BigMochi mood={mood} />
         </View>
       )}
       {/* the two answers stay large: a half-asleep patient must not miss them */}

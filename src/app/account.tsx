@@ -6,15 +6,13 @@ import { AccountList, roleName, useLeave } from '@/components/account-list';
 import { Permissions } from '@/components/permissions';
 import { ReminderChoice } from '@/components/reminder-choice';
 import { SaveAccount } from '@/components/save-account';
-import { useTheme } from '@/components/theme';
-import { Group, Hero, IconTile, Row, Screen, Section, TextButton, Txt } from '@/components/ui';
+import { Avatar, Group, IconTile, Row, Screen, Section, TextButton, Txt } from '@/components/ui';
 import { logOut } from '@/lib/accounts';
 import { isPremium } from '@/lib/plan';
 import { load, type Account } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 
 export default function AccountScreen() {
-  const { c, font } = useTheme();
   const [role] = useState(() => load('role'));
   const [me, setMe] = useState<{ id: string; name: string; email?: string; saved: boolean }>();
   const [others, setOthers] = useState<Account[]>([]);
@@ -55,17 +53,13 @@ export default function AccountScreen() {
   if (!me || !role) return <Screen>{null}</Screen>;
   return (
     <Screen>
-      <Hero>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-          <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
-            <Txt color={c.onAccent} style={{ fontSize: 24, lineHeight: 30, ...font(700) }}>{me.name.trim().slice(0, 1).toUpperCase() || '?'}</Txt>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Txt kind="title" color={c.onHero}>{me.name || 'My account'}</Txt>
-            <Txt kind="small" color={c.onHeroMuted}>{[roleName(role), me.email].filter(Boolean).join('\n')}</Txt>
-          </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginBottom: 8 }}>
+        <Avatar name={me.name} size={72} />
+        <View style={{ flex: 1 }}>
+          <Txt kind="title">{me.name || 'My account'}</Txt>
+          <Txt kind="small" muted>{[roleName(role), me.email].filter(Boolean).join('\n')}</Txt>
         </View>
-      </Hero>
+      </View>
       <SaveAccount />
 
       <Group>

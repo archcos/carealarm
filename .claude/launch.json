@@ -5,6 +5,7 @@
       "name": "expo-web",
       "runtimeExecutable": "npx",
       "runtimeArgs": ["expo", "start", "--web", "--port", "8081"],
+      "env": { "EXPO_OVERRIDE_METRO_CONFIG": ".claude/preview/metro.config.js" },
       "port": 8081
     }
   ]

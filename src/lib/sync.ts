@@ -8,7 +8,7 @@ import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 
 import { syncAlarms } from './alarms';
-import { doseKey, planRings, SNOOZE_MIN, type Med } from './schedule';
+import { doseKey, mergeAnswers, planRings, SNOOZE_MIN, type DoseRow, type Med } from './schedule';
 import { load, save } from './store';
 import { myId, supabase } from './supabase';
 
@@ -58,15 +58,10 @@ export async function pullAndPush() {
     audioUri: await cacheMedia(m.audio_path) ?? (cached.get(m.id)?.audio_path === m.audio_path ? cached.get(m.id)?.audioUri : undefined),
     videoUri: await cacheMedia(m.video_path) ?? (cached.get(m.id)?.video_path === m.video_path ? cached.get(m.id)?.videoUri : undefined),
   }))));
-  // doses a caregiver marked as taken, or answered on another phone: stop ringing for them
-  const { data: taken } = await supabase.from('doses').select('medication_id, scheduled_at, acted_at')
-    .eq('patient_id', id).eq('status', 'taken').gte('scheduled_at', iso(Date.now() - 3 * 86_400_000));
-  const log = load('log');
-  for (const d of taken ?? []) {
-    const doseAt = Date.parse(d.scheduled_at), key = doseKey(d.medication_id, doseAt);
-    if (log[key]?.status !== 'taken') log[key] = { status: 'taken', at: Date.parse(d.acted_at ?? d.scheduled_at) };
-  }
-  save('log', log);
+  // doses a caregiver marked as taken or not taken, or answered on another phone
+  const { data: answers } = await supabase.from('doses').select('medication_id, scheduled_at, status, acted_at')
+    .eq('patient_id', id).in('status', ['taken', 'missed']).gte('scheduled_at', iso(Date.now() - 3 * 86_400_000));
+  save('log', mergeAnswers(load('log'), (answers ?? []) as DoseRow[], load('outbox')));
   await syncAlarms();
 
   const known = new Set(meds.map((m) => m.id));

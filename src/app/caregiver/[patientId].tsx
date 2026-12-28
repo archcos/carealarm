@@ -36,7 +36,7 @@ export default function PatientMeds() {
     setMeds((all) => all?.map((m) => (m.id === med.id ? { ...m, skip_dates } : m)));
   }
 
-  const markTaken = (med: Med, doseAt: number) => () =>
+  const markDose = (med: Med, doseAt: number) => () =>
     router.push({ pathname: '/took', params: { medId: med.id, doseAt: String(doseAt), title: `${med.name} ${med.dose}`.trim() } });
   const openMed = (medId?: string) => router.push({ pathname: '/caregiver/med', params: { patientId, medId } });
 
@@ -45,15 +45,15 @@ export default function PatientMeds() {
       <Stack.Screen options={{ title: name || 'Patient' }} />
 
       {tab === 'today' && <Button label="Video call" icon="video" onPress={() => router.push({ pathname: '/video', params: { peerId: patientId, ring: '1', name } })} />}
-      {tab === 'today' && !!meds?.length && <Calendar todayOnly patientId={patientId} meds={meds} onSkip={skip} onTake={markTaken} />}
+      {tab === 'today' && !!meds?.length && <Calendar todayOnly patientId={patientId} meds={meds} onSkip={skip} onTake={markDose} />}
 
-      {(tab === 'today' || tab === 'meds') && meds?.length === 0 && <Txt muted style={{ marginLeft: 4 }}>No medicines yet. Add the first one.</Txt>}
+      {(tab === 'today' || tab === 'meds') && meds?.length === 0 && <Txt muted>No medicines yet. Add the first one.</Txt>}
       {tab === 'meds' && !!meds?.length && <MedList meds={meds} onOpen={(m) => openMed(m.id)} />}
       {(tab === 'meds' || (tab === 'today' && meds?.length === 0)) && <Button label="Add medicine" icon="add" kind={tab === 'meds' ? 'primary' : 'soft'} onPress={() => openMed()} />}
 
       {tab === 'today' && <CallList patientId={patientId} />}
 
-      {tab === 'calendar' && meds && <Calendar patientId={patientId} meds={meds} onSkip={skip} onTake={markTaken} />}
+      {tab === 'calendar' && meds && <Calendar patientId={patientId} meds={meds} onSkip={skip} onTake={markDose} />}
 
       {tab === 'settings' && <EditAccess patientId={patientId} />}
       {tab === 'settings' && person && (

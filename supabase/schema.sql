@@ -277,6 +277,15 @@ language sql stable set search_path = '' as $$
     and t::date <> all (m.skip_dates)
 $$;
 
+-- Pictures of the mascot for the pushes below (supabase/mascot, uploaded once; see README). Anyone may see them.
+insert into storage.buckets (id, name, public, file_size_limit) values ('mascot', 'mascot', true, 1024 * 1024);
+
+-- Adds the mascot to a push. Android then shows only two lines of text, so a long one (many medicines) goes without.
+create function public.with_mascot(msg jsonb, mood text) returns jsonb language sql immutable set search_path = '' as $$
+  select case when length(msg->>'body') > 70 then msg else msg || jsonb_build_object('richContent', jsonb_build_object(
+    'image', 'https://xprcsvwkxitcmltdlfgq.supabase.co/storage/v1/object/public/mascot/' || mood || '.png')) end
+$$;
+
 -- Every 5 min: doses still unconfirmed 40 min after their time become "missed" and caregivers get a
 -- free push via Expo's push service (which relays to FCM/APNs). Works even when the patient's phone is
 -- offline or dead, because the phone uploads its planned doses ahead of time.
@@ -299,14 +308,14 @@ begin
     where status in ('pending', 'snoozed') and scheduled_at < now() - interval '40 minutes'
     returning patient_id, medication_id, scheduled_at
   )
-  select jsonb_agg(jsonb_build_object(
+  select jsonb_agg(public.with_mascot(jsonb_build_object(
     'to', c.push_token,
     'title', 'Medicine not confirmed',
     'body', coalesce(nullif(p.name, ''), 'Your patient') || ' has not confirmed ' || m.name || ' ' || m.dose
       || ' (' || to_char(d.scheduled_at at time zone coalesce(p.tz, 'Asia/Manila'), 'FMHH12:MI AM') || ')',
     'sound', 'default', 'priority', 'high', 'channelId', 'alerts',
     'data', jsonb_build_object('patientId', d.patient_id)
-  ))
+  ), 'worried'))
   into msgs
   from missed d
   join public.medications m on m.id = d.medication_id
@@ -335,14 +344,14 @@ language plpgsql security definer set search_path = '' as $$
 declare msgs jsonb;
 begin
   select jsonb_agg(msg) into msgs from (
-    select jsonb_build_object(
+    select public.with_mascot(jsonb_build_object(
       'to', c.push_token,
       'title', 'Time for ' || coalesce(nullif(p.name, ''), 'your patient') || '''s medicine',
       'body', string_agg(trim(m.name || ' ' || m.dose), ', ' order by m.name)
         || ' (' || to_char(now() at time zone coalesce(p.tz, 'Asia/Manila'), 'FMHH12:MI AM') || '). Tap to call.',
       'sound', 'default', 'priority', 'high', 'channelId', 'alerts',
       'data', jsonb_build_object('patientId', p.id)
-    ) as msg
+    ), 'ring') as msg
     from public.medications m
     join public.profiles p on p.id = m.patient_id
     join public.links l on l.patient_id = p.id
@@ -412,14 +421,14 @@ begin
   into taken, total, coming
   from planned;
 
-  select jsonb_agg(jsonb_build_object(
+  select jsonb_agg(public.with_mascot(jsonb_build_object(
     'to', c.push_token,
     'title', coalesce(nullif(p.name, ''), 'Your patient') || ' took ' || trim(m.name || ' ' || m.dose),
     'body', taken || '/' || total || ' taken ' || case when dose_day = (now() at time zone zone)::date then 'today.' else 'yesterday.' end
       || case when taken = total then ' All done!' else coalesce(' Next: ' || coming || '.', '') end,
     'sound', 'default', 'priority', 'high', 'channelId', 'alerts',
     'data', jsonb_build_object('patientId', p.id)
-  ))
+  ), 'happy'))
   into msgs
   from public.medications m
   join public.links l on l.patient_id = new.patient_id

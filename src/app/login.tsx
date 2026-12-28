@@ -135,7 +135,7 @@ export default function Login() {
 
       {mode === 'signup' && (
         <>
-          <Txt kind="label" muted style={{ marginLeft: 4, marginTop: 4 }}>Who is this account for?</Txt>
+          <Txt kind="label">Who is this account for?</Txt>
           <View style={{ flexDirection: 'row', gap: 12 }} accessibilityRole="radiogroup">
             <RoleCard icon="pill" label="I take medicine" selected={role === 'patient'} onPress={() => setRole('patient')} />
             <RoleCard icon="heart" label="I am a caregiver" selected={role === 'caregiver'} onPress={() => setRole('caregiver')} />
@@ -147,7 +147,7 @@ export default function Login() {
         <Field label="Email" value={emailText} onChangeText={setEmail} placeholder="name@email.com" keyboardType="email-address"
           autoCapitalize="none" autoCorrect={false} autoComplete="email" textContentType="username" />
       )}
-      {mode === 'signup' && role === 'patient' && <Txt kind="small" muted style={{ marginLeft: 4 }}>No email? Use a family member’s, as long as it has no CareAlarm account yet.</Txt>}
+      {mode === 'signup' && role === 'patient' && <Txt kind="small" muted>No email? Use a family member’s, as long as it has no CareAlarm account yet.</Txt>}
       {(newPassword || mode !== 'forgot') && (
         <PasswordField value={password} onChange={setPassword} again={again} onAgain={setAgain} isNew={mode !== 'login'} onSubmit={() => ready && !busy && submit()} />
       )}
@@ -168,7 +168,7 @@ function RoleCard({ icon, label, selected, onPress }: { icon: IconName; label: s
   return (
     <Pressable accessibilityRole="radio" accessibilityState={{ checked: selected }} accessibilityLabel={label} onPress={onPress}
       style={{
-        flex: 1, padding: 14, gap: 10, borderRadius: Math.min(r.card, 20), borderCurve: 'continuous',
+        flex: 1, padding: 14, gap: 10, borderRadius: r.control, borderCurve: 'continuous',
         borderWidth: 2, borderColor: selected ? c.primary : c.line, backgroundColor: selected ? c.tint : c.card,
       }}>
       <IconTile name={icon} />
@@ -191,7 +191,7 @@ function PasswordField({ value, onChange, again, onAgain, isNew, onSubmit }: {
       {isNew && <Field label="Type the password again" value={again} onChangeText={onAgain} {...input} />}
       {/* silent while still typing a matching start */}
       <ErrorText>{isNew && !value.startsWith(again) ? 'The two passwords are not the same.' : ''}</ErrorText>
-      <View style={{ alignSelf: 'flex-start', marginTop: -8 }}><TextButton label={shown ? 'Hide password' : 'Show password'} onPress={() => setShown(!shown)} /></View>
+      <View style={{ alignSelf: 'flex-start', marginTop: -8, marginLeft: -10 }}><TextButton label={shown ? 'Hide password' : 'Show password'} onPress={() => setShown(!shown)} /></View>
     </View>
   );
 }
