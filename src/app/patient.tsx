@@ -15,7 +15,7 @@ import { Avatar, Button, Card, Group, IconTile, Notice, Row, Screen, Section, Ta
 import { syncAlarms } from '@/lib/alarms';
 import { registerCallPush } from '@/lib/calls';
 import { allowAlarms, allowNotifications } from '@/lib/permissions';
-import { DUE_WINDOW_MIN, dueDoses, formatDay, formatMoment, mascotMood, nextDose, toDay, todayDoses, type Med } from '@/lib/schedule';
+import { doseKey, DUE_WINDOW_MIN, dueDoses, formatDay, formatMoment, mascotMood, nextDose, toDay, todayDoses, type Med } from '@/lib/schedule';
 import { load, save } from '@/lib/store';
 import { myId, supabase } from '@/lib/supabase';
 import { sync } from '@/lib/sync';
@@ -94,6 +94,7 @@ export default function Patient() {
     due: ['alarm', c.warn, 'Take it now'],
     later: ['clock', c.muted, 'Coming up'],
     past: ['warning', c.warn, 'Not confirmed'],
+    skipped: ['skip', c.muted, 'Skipped'],
   };
   // one at a time, the one that matters most first
   const problem: [string, string, () => Promise<unknown>] | undefined = !perm ? undefined
@@ -157,8 +158,9 @@ export default function Patient() {
         <>
           <Section>Today's medicines</Section>
           <DoseList doses={today.map(({ med, doseAt, state }) => {
-            const mark = state === 'past' ? take(med, doseAt) : undefined; // a due dose has its button above
-            const [icon, color, status] = look[state];
+            const mark = state === 'past' || state === 'skipped' ? take(med, doseAt) : undefined; // a due dose has its button above
+            const again = log[doseKey(med.id, doseAt)]?.snoozeUntil;
+            const [icon, color, status] = again && again > now ? ['snooze', c.warn, `Rings again at ${clock(again)}`] as const : look[state];
             return { med, doseAt, icon, color, status, right: mark && <Button size="sm" label="I took it" onPress={mark} /> };
           })} />
         </>

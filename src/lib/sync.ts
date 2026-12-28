@@ -8,20 +8,22 @@ import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 
 import { syncAlarms } from './alarms';
-import { doseKey, mergeAnswers, planRings, SNOOZE_MIN, type DoseRow, type Med } from './schedule';
+import { doseKey, DUE_WINDOW_MIN, mergeAnswers, planRings, SNOOZE_MIN, type DoseEntry, type DoseRow, type Med } from './schedule';
 import { load, save } from './store';
 import { myId, supabase } from './supabase';
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/** Patient confirms or snoozes a dose: saved locally first, uploaded when there is signal. `at` = when it was taken. */
-export async function recordDose(medId: string, doseAt: number, status: 'taken' | 'snoozed', at = Date.now()) {
+/** Patient confirms, snoozes or skips a dose: saved locally first, uploaded when there is signal. `at` = when it was answered; `snoozeUntil` = when to ring again. */
+export async function recordDose(medId: string, doseAt: number, status: DoseEntry['status'], at = Date.now(), snoozeUntil = at + SNOOZE_MIN * 60_000) {
   const log = load('log');
   for (const k in log) if (log[k].at < Date.now() - 3 * 86_400_000) delete log[k]; // before adding: `at` may be older
-  log[doseKey(medId, doseAt)] = status === 'taken' ? { status, at } : { status, at, snoozeUntil: at + SNOOZE_MIN * 60_000 };
+  log[doseKey(medId, doseAt)] = status === 'snoozed' ? { status, at, snoozeUntil } : { status, at };
   save('log', log);
-  save('outbox', [...load('outbox'), { medication_id: medId, scheduled_at: iso(doseAt), status, acted_at: iso(at) }]);
-  await syncAlarms(); // cancels the retry ring, or arms the snooze ring
+  // shortcut: a skip is not uploaded, so caregivers get the usual "not confirmed" alert and see "Missed"; give doses a 'skipped' status if they must tell the two apart
+  // a snooze after the server called the dose missed stays here too: it would alert the caregivers again
+  if (status === 'taken' || (status === 'snoozed' && at - doseAt < DUE_WINDOW_MIN * 60_000)) save('outbox', [...load('outbox'), { medication_id: medId, scheduled_at: iso(doseAt), status, acted_at: iso(at) }]);
+  await syncAlarms(); // cancels the retry and snooze rings, or arms the snooze ring
   sync();
 }
 

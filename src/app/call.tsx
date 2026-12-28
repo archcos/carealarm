@@ -3,24 +3,32 @@ import { router, useLocalSearchParams } from 'expo-router';
 import * as Speech from 'expo-speech';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 
 import { Answered, ANSWERED_MS } from '@/components/answered';
 import type { Mood } from '@/components/mascot';
 import { BigMochi } from '@/components/sky';
 import { useTheme } from '@/components/theme';
-import { Backdrop, Button, Rings, Txt } from '@/components/ui';
+import { Picker } from '@/components/schedule-picker';
+import { Backdrop, Button, Card, Rings, Segmented, Txt } from '@/components/ui';
 import { stopRinging } from '@/lib/alarms';
-import { doseKey, RETRY_MIN, SNOOZE_MIN } from '@/lib/schedule';
+import { doseKey, pickedRing, RETRY_MIN, SNOOZE_MIN, snoozeChoices, type DoseEntry } from '@/lib/schedule';
 import { load } from '@/lib/store';
 import { recordDose } from '@/lib/sync';
 import { raiseVolume, spokenText } from '@/lib/voice';
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 export default function Call() {
   const { c } = useTheme();
   const { medId, doseAt, alarmId } = useLocalSearchParams<{ medId: string; doseAt: string; alarmId?: string }>();
   const med = load('meds').find((m) => m.id === medId);
-  const [answer, setAnswer] = useState<'taken' | 'snoozed'>();
+  const [answer, setAnswer] = useState<DoseEntry['status']>();
+  const [choices] = useState(() => snoozeChoices(Number(doseAt), Date.now()));
+  const [snoozeMin, setSnoozeMin] = useState(() => Math.min(SNOOZE_MIN, choices.at(-1)!));
+  const [canPickTime] = useState(() => load('lateTaking') !== 'off'); // a picked time is mostly after the dose counts as missed
+  const [picking, setPicking] = useState(false);
+  const [pickedAt, setPickedAt] = useState<number>();
   // worried when the first ring was not answered
   const [mood] = useState<Mood>(() => Date.now() - Number(doseAt) >= RETRY_MIN * 60_000 && !load('log')[doseKey(medId, Number(doseAt))] ? 'worried' : 'ring');
   // Recorded video wins, then recorded voice, then text-to-speech. All play from disk: no data needed.
@@ -39,8 +47,8 @@ export default function Call() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function decide(status: 'taken' | 'snoozed') {
-    const saved = recordDose(medId, Number(doseAt), status); // on disk before the thank-you shows
+  async function decide(status: DoseEntry['status'], ringAt = Date.now() + snoozeMin * 60_000) {
+    const saved = recordDose(medId, Number(doseAt), status, Date.now(), ringAt); // on disk before the thank-you shows
     setAnswer(status);
     Speech.stop();
     video.pause();
@@ -49,6 +57,21 @@ export default function Call() {
     if (router.canGoBack()) router.back();
     else router.replace('/patient');
   }
+
+  function pickTime(time: Date) {
+    setPicking(false);
+    const ringAt = pickedRing(med!, time, Date.now());
+    if (ringAt === 'past') return Alert.alert('That time has already passed', 'Choose a later time today.');
+    if (ringAt === 'next dose') return Alert.alert('Choose an earlier time', `${med!.name} already rings again for its next dose by then.`);
+    setPickedAt(ringAt);
+    decide('snoozed', ringAt);
+  }
+
+  // asks first: a half-asleep tap must not end the reminders
+  const skip = () => Alert.alert(`Skip ${med?.name}?`, 'It will not ring again for this dose. Your caregiver will see that it was not taken.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Skip this dose', style: 'destructive', onPress: () => decide('skipped') },
+  ]);
 
   if (!med) {
     return (
@@ -62,13 +85,14 @@ export default function Call() {
   if (answer) {
     return answer === 'taken'
       ? <Answered mood="happy" title="Great job!" text={`${med.name} taken.`} />
-      : <Answered mood="sleepy" title="Okay!" text={`I will ring again in ${SNOOZE_MIN} minutes.`} />;
+      : answer === 'skipped' ? <Answered mood="calm" title="Okay!" text={`${med.name} skipped this time.`} />
+      : <Answered mood="sleepy" title="Okay!" text={pickedAt ? `I will ring again at ${clock(pickedAt)}.` : `I will ring again in ${snoozeMin} minutes.`} />;
   }
 
   return (
     <Backdrop>
       <View style={styles.top}>
-        <Txt kind="heading" color={c.onHero}>Medicine time · {new Date(Number(doseAt)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</Txt>
+        <Txt kind="heading" color={c.onHero}>Medicine time · {clock(Number(doseAt))}</Txt>
         <Txt kind="display" color={c.onHero} center>{med.name}</Txt>
         <Txt kind="title" color={c.onHeroMuted} center>{med.dose}</Txt>
       </View>
@@ -79,10 +103,25 @@ export default function Call() {
         </View>
       )}
       {/* the two answers stay large: a half-asleep patient must not miss them */}
-      <View style={{ gap: 12 }}>
+      {picking ? (
+        <View style={{ gap: 12 }}>
+          <Card>
+            <Txt kind="heading" center>What time today should I ring again?</Txt>
+            <Picker mode="time" value={new Date(Date.now() + 3_600_000)} onPick={pickTime} onClose={() => setPicking(false)} />
+          </Card>
+          <Button label="Back" icon="back" kind="glass" onPress={() => setPicking(false)} />
+        </View>
+      ) : <View style={{ gap: 12 }}>
         <Button size="lg" label="I took it" icon="check" kind="accent" onPress={() => decide('taken')} />
-        <Button size="lg" label="Remind me in 10 min" icon="snooze" kind="glass" onPress={() => decide('snoozed')} />
-      </View>
+        {choices.length > 1 && (
+          <Segmented options={Object.fromEntries(choices.map((min) => [min, `${min} min`]))} value={String(snoozeMin)} onChange={(min) => setSnoozeMin(Number(min))} />
+        )}
+        <Button size="lg" label={`Remind me in ${snoozeMin} min`} icon="snooze" kind="glass" onPress={() => decide('snoozed')} />
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          {canPickTime && <Button label="Pick a time" icon="clock" kind="glass" style={{ flex: 1 }} onPress={() => setPicking(true)} />}
+          <Button label="Skip dose" icon="skip" kind="glass" style={{ flex: 1 }} onPress={skip} />
+        </View>
+      </View>}
     </Backdrop>
   );
 }

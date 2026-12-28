@@ -1,7 +1,7 @@
 // Run: npm test   (Node's built-in runner; strips TS types natively)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dayDoses, dayState, describeRepeat, doseKey, dueDoses, fallbackMed, mascotMood, mergeAnswers, nextDose, planRings, RETRY_MIN, soundIsRight, todayDoses, type DoseRow, type Med } from './schedule.ts';
+import { dayDoses, dayState, describeRepeat, doseKey, dueDoses, fallbackMed, mascotMood, mergeAnswers, nextDose, pickedRing, planRings, RETRY_MIN, snoozeChoices, soundIsRight, todayDoses, type DoseRow, type Med } from './schedule.ts';
 
 const at = (h: number, m = 0, dayOffset = 0) => new Date(2026, 11, 8 + dayOffset, h, m).getTime();
 const med: Med = { id: 'm1', name: 'Metformin', dose: '500mg', times: ['08:00', '20:00'] };
@@ -25,6 +25,37 @@ test('a taken dose loses both rings; snooze replaces the retry', () => {
   };
   const rings = planRings([med], log, at(20, 1), 1);
   assert.deepEqual(rings.map((r) => r.at), [at(20, 11)]);
+});
+
+test('snoozeChoices only offers rings before the dose counts as missed', () => {
+  assert.deepEqual(snoozeChoices(at(8), at(8, 1)), [5, 10, 15, 30]);
+  assert.deepEqual(snoozeChoices(at(8), at(8, 10)), [5, 10, 15]); // 30 would ring at the cutoff
+  assert.deepEqual(snoozeChoices(at(8), at(8, 38)), [5]);
+  assert.deepEqual(snoozeChoices(at(8), at(18)), [5, 10, 15, 30]); // answered at a picked time: already missed
+  assert.deepEqual(snoozeChoices(at(23, 40), at(23, 42)), [5, 10, 15]); // never the next day
+  assert.deepEqual(snoozeChoices(at(23, 55), at(23, 57)), [5]);
+});
+
+test('pickedRing: later today, before the next dose of the same medicine', () => {
+  const pick = (h: number, m = 0) => pickedRing(med, new Date(2000, 0, 1, h, m), at(8, 5)); // only the clock time counts
+  assert.equal(pick(18), at(18));
+  assert.equal(pick(8, 5), 'past');
+  assert.equal(pick(0, 30), 'past'); // never tomorrow
+  assert.equal(pick(20), 'next dose');
+  assert.equal(pickedRing({ ...med, times: ['08:00'] }, new Date(at(23, 59)), at(8, 5)), at(23, 59));
+  const log = { [doseKey('m1', at(8))]: { status: 'snoozed' as const, at: at(8, 5), snoozeUntil: at(18) } };
+  assert.deepEqual(planRings([med], log, at(8, 5), 1).map((r) => r.at), [at(18), at(20), at(20, RETRY_MIN)]);
+});
+
+test('a skipped dose stops ringing and is not due; the next one still rings', () => {
+  const log = { [doseKey('m1', at(8))]: { status: 'skipped' as const, at: at(8, 1) } };
+  assert.deepEqual(planRings([med], log, at(8, 1), 1).map((r) => r.at), [at(20), at(20, RETRY_MIN)]);
+  assert.equal(dueDoses([med], log, at(8, 5)).length, 0);
+  assert.deepEqual(todayDoses([med], log, at(9)).map((d) => d.state), ['skipped', 'later']);
+  // the server calls it missed: it stays skipped here; a caregiver's "taken" wins
+  const row = (status: DoseRow['status']): DoseRow => ({ medication_id: 'm1', scheduled_at: new Date(at(8)).toISOString(), status, acted_at: null });
+  assert.deepEqual(mergeAnswers(log, [row('missed')], []), log);
+  assert.equal(mergeAnswers(log, [row('taken')], [])[doseKey('m1', at(8))].status, 'taken');
 });
 
 test('the ring speaks, except the retry nobody answered', () => {

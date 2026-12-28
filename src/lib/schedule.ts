@@ -18,17 +18,19 @@ export type Med = Schedule & {
   updated_at?: string;
 };
 
-export type DoseEntry = { status: 'taken' | 'snoozed'; at: number; snoozeUntil?: number };
+export type DoseEntry = { status: 'taken' | 'snoozed' | 'skipped' /* the patient will not take it; only this phone knows */; at: number; snoozeUntil?: number };
 export type DoseLog = Record<string, DoseEntry>;
 export type Ring = { key: string; medId: string; doseAt: number; at: number; speak: boolean /* false = the normal alarm tone */ };
 
 export const RETRY_MIN = 12; // second ring if not confirmed (spec: 10–15 min)
-export const SNOOZE_MIN = 10;
+export const SNOOZE_MIN = 10; // unless the patient picks another
 export const DUE_WINDOW_MIN = 40; // matches the server's "missed" cutoff in supabase/schema.sql
 export const DAYS_AHEAD = 3; // rolling window of days the medicine rings on; re-planned on every open, answer and background sync
 export const LOOK_AHEAD = 366; // how far to search for those days
 
 export const doseKey = (medId: string, doseAt: number) => `${medId}@${doseAt}`;
+/** Taken or skipped: nothing more to ask. A snoozed dose is still open. */
+export const isSettled = (entry?: DoseEntry) => entry?.status === 'taken' || entry?.status === 'skipped';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 export const toTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -91,7 +93,7 @@ export function planRings(meds: Med[], log: DoseLog, now: number, days = DAYS_AH
     // medicine must be armed even if the app is not opened all week.
     for (const doseAt of [...doseTimes(med, now, -1, 0), ...doseTimes(med, now, 0, LOOK_AHEAD, days)]) {
       const entry = log[doseKey(med.id, doseAt)];
-      if (entry?.status === 'taken') continue;
+      if (isSettled(entry)) continue;
       const second = entry?.snoozeUntil ?? doseAt + RETRY_MIN * 60_000;
       for (const at of retry ? [doseAt, second] : [doseAt])
         if (at > now) rings.push({
@@ -105,12 +107,27 @@ export function planRings(meds: Med[], log: DoseLog, now: number, days = DAYS_AH
 /** Can an armed ring stay as it is? Not with the wrong sound, nor with the normal tone once the wanted sound can be played. */
 export const soundIsRight = (plays: string | undefined, wanted: string | undefined, canPlay: boolean) => plays === wanted || (!plays && !canPlay);
 
-/** Doses whose time has come, not yet confirmed, and still inside the window before they count as missed. */
+/** Doses whose time has come, not yet answered, and still inside the window before they count as missed. */
 export function dueDoses<M extends Med>(meds: M[], log: DoseLog, now: number) {
   return meds
     .flatMap((med) => doseTimes(med, now, -1, 1).map((doseAt) => ({ med, doseAt })))
-    .filter(({ med, doseAt }) => doseAt <= now && now - doseAt < DUE_WINDOW_MIN * 60_000 && log[doseKey(med.id, doseAt)]?.status !== 'taken')
+    .filter(({ med, doseAt }) => doseAt <= now && now - doseAt < DUE_WINDOW_MIN * 60_000 && !isSettled(log[doseKey(med.id, doseAt)]))
     .sort((a, b) => a.doseAt - b.doseAt);
+}
+
+/** Minutes the patient can pick for "remind me". Only rings today and, unless it already does, before the dose counts as missed; the shortest is always there, also just before midnight. */
+export const snoozeChoices = (doseAt: number, now: number) => {
+  const missedAt = doseAt + DUE_WINDOW_MIN * 60_000;
+  return [5, SNOOZE_MIN, 15, 30].filter((min, i) => i === 0
+    || ((now >= missedAt || now + min * 60_000 < missedAt) && toDay(new Date(now + min * 60_000)) === toDay(new Date(now))));
+};
+
+/** The clock time the patient picked to be reminded at, today. Not in the past, and not when the medicine's next dose rings: that could mean two doses at once. */
+export function pickedRing(med: Med, picked: Date, now: number): number | 'past' | 'next dose' {
+  const at = new Date(now).setHours(picked.getHours(), picked.getMinutes(), 0, 0);
+  if (at <= now) return 'past';
+  const next = nextDose([med], now);
+  return next && at >= next.doseAt ? 'next dose' : at;
 }
 
 export function nextDose<M extends Med>(meds: M[], now: number) {
@@ -127,6 +144,7 @@ export function todayDoses<M extends Med>(meds: M[], log: DoseLog, now: number) 
       med,
       doseAt,
       state: log[doseKey(med.id, doseAt)]?.status === 'taken' ? 'taken' as const
+        : isSettled(log[doseKey(med.id, doseAt)]) ? 'skipped' as const
         : doseAt > now ? 'later' as const
         : now - doseAt < DUE_WINDOW_MIN * 60_000 ? 'due' as const : 'past' as const,
     })))
@@ -136,7 +154,7 @@ export function todayDoses<M extends Med>(meds: M[], log: DoseLog, now: number) 
 }
 
 /** How the mascot feels about today's doses (from todayDoses). One unconfirmed dose worries it, more make it sad, until they are marked as taken. */
-export function mascotMood(doses: { state: 'taken' | 'later' | 'due' | 'past' }[], hour: number) {
+export function mascotMood(doses: { state: 'taken' | 'skipped' | 'later' | 'due' | 'past' }[], hour: number) {
   const missed = doses.filter((d) => d.state === 'past').length;
   return doses.some((d) => d.state === 'due') ? 'ring' as const
     : missed > 1 ? 'sad' as const

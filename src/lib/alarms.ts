@@ -7,7 +7,7 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import AlarmScheduler, { type AlarmScheduleInput } from 'react-native-alarm-scheduler';
 
-import { DAYS_AHEAD, doseKey, DUE_WINDOW_MIN, planRings, soundIsRight, type Ring } from './schedule';
+import { DAYS_AHEAD, doseKey, DUE_WINDOW_MIN, isSettled, planRings, soundIsRight, type Ring } from './schedule';
 import { load, save, type AlarmRef, type LocalMed } from './store';
 import { speechFile, spokenText } from './voice';
 
@@ -128,8 +128,10 @@ export async function answeredCall(): Promise<{ medId: string; doseAt: number; a
   const alarmId = handoff?.alarmId ?? (ctx?.state === 'alerting' ? ctx.id : undefined);
   const ref = alarmId ? load('alarms')[alarmId] : undefined;
   if (!alarmId || !ref) return null;
-  const stale = Date.now() - ref.doseAt > DUE_WINDOW_MIN * 60_000;
-  if (stale || load('log')[doseKey(ref.medId, ref.doseAt)]?.status === 'taken') return null;
+  const entry = load('log')[doseKey(ref.medId, ref.doseAt)];
+  // the patient may have asked for a ring hours later; not if the caregiver does not allow late answers
+  const from = load('lateTaking') === 'off' ? ref.doseAt : entry?.snoozeUntil ?? ref.doseAt;
+  if (Date.now() - from > DUE_WINDOW_MIN * 60_000 || isSettled(entry)) return null;
   return { medId: ref.medId, doseAt: ref.doseAt, alarmId };
 }
 
