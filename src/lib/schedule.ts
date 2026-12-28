@@ -15,7 +15,10 @@ export type Med = Schedule & {
   skip_dates?: string[]; // days the caregiver cancelled
   audio_path?: string | null;
   video_path?: string | null;
+  created_at?: string;
+  added_by?: string | null; // a name; null = from before this was kept
   updated_at?: string;
+  updated_by?: string | null; // null = not changed since it was added
 };
 
 export type DoseEntry = { status: 'taken' | 'snoozed' | 'skipped' /* the patient will not take it; only this phone knows */; at: number; snoozeUntil?: number };
@@ -59,6 +62,23 @@ export function describeRepeat(s: Schedule, now = Date.now()): string {
   const days = s.weekdays ? s.weekdays.map((i) => weekdayName(i)).join(', ') : (s.every_days ?? 1) > 1 ? `Every ${s.every_days} days` : 'Every day';
   if (start && start === end) return `${formatDay(start)} only`;
   return days + (start && start > today ? ` from ${formatDay(start)}` : '') + (end ? ` ${end < today ? 'ended' : 'until'} ${formatDay(end)}` : '');
+}
+
+const shortDay = (at: string) => new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' });
+/** "Added by Ana · Dec 1", and the same for the latest change. */
+export const medHistory = (m: Med): string[] => [
+  m.added_by && `Added by ${m.added_by} · ${shortDay(m.created_at!)}`,
+  m.updated_by && `Updated by ${m.updated_by} · ${shortDay(m.updated_at!)}`,
+].filter((line) => !!line) as string[];
+
+/** What to save so a medicine never rings again, without touching the rest of it: it ends yesterday. One that has not started ends on its first day, skipped. */
+export function stopped(med: Med, now: number) {
+  const d = new Date(now);
+  const yesterday = toDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1));
+  const skip_dates = med.skip_dates ?? [];
+  return med.start_date && med.start_date > yesterday
+    ? { end_date: med.start_date, skip_dates: [...skip_dates, med.start_date] }
+    : { end_date: yesterday, skip_dates };
 }
 
 function isDoseDay(s: Schedule, date: Date): boolean {

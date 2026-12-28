@@ -1,10 +1,26 @@
 // Run: npm test   (Node's built-in runner; strips TS types natively)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dayDoses, dayState, describeRepeat, doseKey, dueDoses, fallbackMed, mascotMood, mergeAnswers, nextDose, pickedRing, planRings, RETRY_MIN, snoozeChoices, soundIsRight, todayDoses, toUpload, type DoseRow, type Med } from './schedule.ts';
+import { dayDoses, dayState, describeRepeat, doseKey, dueDoses, fallbackMed, mascotMood, medHistory, mergeAnswers, nextDose, pickedRing, planRings, RETRY_MIN, snoozeChoices, soundIsRight, stopped, todayDoses, toUpload, type DoseRow, type Med } from './schedule.ts';
 
 const at = (h: number, m = 0, dayOffset = 0) => new Date(2026, 11, 8 + dayOffset, h, m).getTime();
 const med: Med = { id: 'm1', name: 'Metformin', dose: '500mg', times: ['08:00', '20:00'] };
+
+test('a stopped medicine never rings again, started or not', () => {
+  for (const m of [med, { ...med, start_date: '2026-12-01', every_days: 3 }, { ...med, start_date: '2026-12-08' }, { ...med, start_date: '2026-12-20', end_date: '2026-12-30', skip_dates: ['2026-12-21'] }] as Med[]) {
+    const end = stopped(m, at(7));
+    assert.ok(nextDose([m], at(7)));
+    assert.equal(nextDose([{ ...m, ...end }], at(7)), undefined);
+    assert.ok(!m.start_date || end.end_date >= m.start_date); // the database refuses an end before the start
+  }
+});
+
+test('medHistory names who added and last changed a medicine, when known', () => {
+  assert.deepEqual(medHistory(med), []);
+  const lines = medHistory({ ...med, added_by: 'Ana', created_at: new Date(at(9)).toISOString(), updated_by: 'Ben', updated_at: new Date(at(9, 0, 1)).toISOString() });
+  assert.match(lines[0], /^Added by Ana · .*8/);
+  assert.match(lines[1], /^Updated by Ben · .*9/);
+});
 
 test('planRings arms first ring + retry for each future dose', () => {
   const rings = planRings([med], {}, at(7), 1);

@@ -32,7 +32,7 @@ export default function DeleteAccount() {
         </Group>
       ) : (
         <Group>
-          <Row left={<IconTile name="heart" color={c.bad} />} title="Your patients" subtitle="You are disconnected from them. They keep their medicines." />
+          <Row left={<IconTile name="heart" color={c.bad} />} title="Your patients" subtitle="You are disconnected from them. They keep their medicines, with your name on the ones you added or changed." />
           <Row left={<IconTile name="bell" color={c.bad} />} title="Your alerts" subtitle="You are no longer told about missed medicines." />
         </Group>
       )}

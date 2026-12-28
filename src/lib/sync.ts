@@ -5,7 +5,7 @@ import * as Crypto from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 
 import { syncAlarms } from './alarms';
 import { doseKey, DUE_WINDOW_MIN, mergeAnswers, planRings, SNOOZE_MIN, toUpload, type DoseEntry, type DoseRow, type Med } from './schedule';
@@ -117,6 +117,15 @@ async function cacheMedia(path?: string | null): Promise<string | undefined> {
   } catch {
     return undefined; // weak signal: retried on the next sync
   }
+}
+
+/** Skips a medicine on one day, or undoes that. Returns its skipped days, or null when it was not saved. */
+export async function skipDay(med: Med, day: string, on: boolean): Promise<string[] | null> {
+  const skip_dates = [...(med.skip_dates ?? []).filter((d) => d !== day), ...(on ? [day] : [])];
+  const { data, error } = await supabase.from('medications').update({ skip_dates }).eq('id', med.id).select('id');
+  if (!error && data.length) return skip_dates;
+  Alert.alert('Not saved', error ? 'Check your internet and try again.' : 'You can no longer change this medicine.');
+  return null;
 }
 
 /** Caregiver: upload a recording, return its storage path. */

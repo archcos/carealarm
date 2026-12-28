@@ -4,12 +4,13 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Platform, StyleSheet, View } from 'react-native';
 
+import { MedList } from '@/components/med-list';
 import { MessagePlayer, type Message } from '@/components/message-player';
 import { SchedulePicker } from '@/components/schedule-picker';
 import { useTheme } from '@/components/theme';
 import { Button, Card, Field, Screen, Section, Txt } from '@/components/ui';
 import { plan, PLANS } from '@/lib/plan';
-import { nextDose, type Schedule } from '@/lib/schedule';
+import { nextDose, stopped, type Med, type Schedule } from '@/lib/schedule';
 import { load } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { uploadMedia } from '@/lib/sync';
@@ -18,9 +19,9 @@ const VIDEO_SECONDS = 30;
 
 export default function EditMed() {
   const { c } = useTheme();
-  const { patientId, medId } = useLocalSearchParams<{ patientId: string; medId?: string }>();
+  const { patientId, medId, alone } = useLocalSearchParams<{ patientId: string; medId?: string; alone?: string /* a patient without a caregiver */ }>();
   const { voiceSeconds, video: canFilm } = plan();
-  const [isPatient] = useState(() => load('role') === 'patient'); // a caregiver allowed them to edit for a while
+  const [isPatient] = useState(() => load('role') === 'patient'); // no caregiver, or one allowed them to edit for a while
   const [name, setName] = useState('');
   const [dose, setDose] = useState('');
   const [schedule, setSchedule] = useState<Schedule>({ times: [], weekdays: null, every_days: 1, start_date: null, end_date: null });
@@ -30,14 +31,20 @@ export default function EditMed() {
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState<boolean | 'failed'>(!medId); // saving a form that is not filled in yet would erase the medicine's message
 
+  const [earlier, setEarlier] = useState<Med>(); // from before this person handled the medicines: can only be stopped
+
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recState = useAudioRecorderState(recorder);
 
   useEffect(() => {
     if (!medId || loaded !== false) return;
-    supabase.from('medications').select('*').eq('id', medId).single().then(async ({ data }) => {
-      setLoaded(data ? true : 'failed');
-      if (!data) return;
+    Promise.all([
+      supabase.from('medications').select('*').eq('id', medId).single(),
+      supabase.rpc('handles_since', { patient: patientId }),
+    ]).then(async ([{ data }, { data: since, error }]) => {
+      setLoaded(data && !error ? true : 'failed');
+      if (!data || error) return;
+      if (since && Date.parse(data.created_at) < Date.parse(since)) return setEarlier(data);
       setName(data.name);
       setDose(data.dose);
       setSchedule({ times: data.times, weekdays: data.weekdays, every_days: data.every_days, start_date: data.start_date, end_date: data.end_date });
@@ -50,7 +57,7 @@ export default function EditMed() {
       const { data: link } = await supabase.storage.from('media').createSignedUrl(path, 3600);
       setMessage((now) => (now === saved ? { ...saved, uri: link?.signedUrl ?? null } : now)); // it may be deleted by now
     });
-  }, [medId, isPatient, loaded]);
+  }, [medId, patientId, isPatient, loaded]);
 
   // stop at the plan's limit: reminder sounds must stay short for the patient's download and attention
   useEffect(() => {
@@ -79,13 +86,13 @@ export default function EditMed() {
       const path = message ? message.path ?? await uploadMedia(patientId, message.uri!, type) : null;
       const audio_path = message?.kind === 'voice' ? path : null;
       const video_path = message?.kind === 'video' ? path : null;
-      const row = { patient_id: patientId, name: name.trim(), dose: dose.trim(), ...schedule, audio_path, video_path, updated_at: new Date().toISOString() };
+      const row = { patient_id: patientId, name: name.trim(), dose: dose.trim(), ...schedule, audio_path, video_path };
       const { data, error } = medId
         ? await supabase.from('medications').update(row).eq('id', medId).select('id')
         : await supabase.from('medications').insert(row).select('id');
       if (error && error.code !== '42501') throw error;
       // a locked medicine is refused (insert) or silently left alone (update)
-      if (!data?.length) return Alert.alert('Not saved', isPatient ? 'Editing is locked. Ask your caregiver to allow it again.' : 'You can no longer change this medicine.');
+      if (!data?.length) return Alert.alert('Not saved', isPatient && !alone ? 'Editing is locked. Ask your caregiver to allow it again.' : 'You can no longer change this medicine.');
       const old = stored.filter((s) => s !== path);
       // only after the medicine stopped using it. A file that stays behind does no harm
       if (old.length) await supabase.storage.from('media').remove(old).then(({ error }) => error && console.warn('old recording', error));
@@ -98,16 +105,26 @@ export default function EditMed() {
   }
 
   function remove() {
-    Alert.alert('Delete this medicine?', 'The patient will stop getting reminders for it.', [
+    Alert.alert('Delete this medicine?', 'Its reminders stop and its history is erased.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: async () => {
-        const { error } = await supabase.from('medications').delete().eq('id', medId!);
+        const { data, error } = await supabase.from('medications').delete().eq('id', medId!).select('id');
         if (error) return Alert.alert('Not deleted', error.message);
+        if (!data.length) return Alert.alert('Not deleted', 'You can no longer change this medicine.');
         if (stored.length) await supabase.storage.from('media').remove(stored).then(({ error }) => error && console.warn('recording', error));
         router.back();
       } },
     ]);
   }
+
+  const stop = () => Alert.alert(`Stop ${earlier!.name}?`, 'It will not ring any more. Its history stays. This cannot be undone, but you can add the medicine again.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Stop', style: 'destructive', onPress: async () => {
+      const { data, error } = await supabase.from('medications').update(stopped(earlier!, Date.now())).eq('id', medId!).select('id');
+      if (error || !data.length) return Alert.alert('Not saved', error ? 'Check your internet and try again.' : 'You can no longer change this medicine.');
+      router.back();
+    } },
+  ]);
 
   const deleteMessage = () => Alert.alert(`Delete this ${message!.kind} message?`,
     message!.path ? 'It is gone for good when you tap Save.' : 'You can record a new one after.', [
@@ -119,6 +136,13 @@ export default function EditMed() {
     <Screen>
       <Txt muted>{loaded ? 'Could not open this medicine. Check your internet and try again.' : 'Loading…'}</Txt>
       {loaded && <Button label="Try again" onPress={() => setLoaded(false)} />}
+    </Screen>
+  );
+  if (earlier) return (
+    <Screen>
+      <MedList meds={[earlier]} />
+      <Txt muted>This medicine is from before {alone ? 'you managed your medicines yourself' : isPatient ? 'your caregiver came' : 'you managed these medicines'}, so it stays as it was. If it is no longer right, stop it and add a new one.</Txt>
+      {nextDose([earlier], Date.now()) && <Button label="Stop this medicine" icon="stop" kind="softBad" onPress={stop} />}
     </Screen>
   );
   if (filming) return <VideoRecorder onDone={(uri) => { setFilming(false); if (uri) setMessage({ kind: 'video', uri }); }} />;
@@ -151,7 +175,7 @@ export default function EditMed() {
       </Card>}
 
       <Button label={saving ? 'Saving…' : 'Save'} disabled={saving || recState.isRecording} onPress={save} />
-      {medId && !isPatient && <Button label="Delete medicine" icon="trash" kind="soft" onPress={remove} />}
+      {medId && (!isPatient || alone) && <Button label="Delete medicine" icon="trash" kind="soft" onPress={remove} />}
     </Screen>
   );
 }

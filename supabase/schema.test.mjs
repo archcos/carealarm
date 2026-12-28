@@ -28,7 +28,7 @@ const P = '00000000-0000-4000-8000-00000000000a', C = '00000000-0000-4000-8000-0
 await db.exec(`insert into auth.users values ('${P}'), ('${C}'), ('${X}')`);
 const as = async (uid, sql, params) => {
   await db.exec(`reset role; select set_config('test.uid', '${uid}', false); set role authenticated;`);
-  try { return await db.query(sql, params); } finally { await db.exec('reset role'); }
+  try { return await db.query(sql, params); } finally { await db.exec(`reset role; select set_config('test.uid', '', false)`); } // like the dashboard: nobody is signed in
 };
 const fails = async (p, re) => assert.rejects(p, re);
 
@@ -43,6 +43,7 @@ await fails(as(P, `insert into profiles (id, role) values ($1, 'caregiver')`, [X
 await fails(as(P, `select link_patient($1)`, [code]), /Only caregivers/);
 
 assert.equal((await as(C, `select link_patient($1) as id`, [code.toLowerCase()])).rows[0].id, P);
+await db.exec(`update links set linked_at = now() - interval '1 year'`); // not a new caregiver: the doses below are from her time
 const tz = 'Asia/Manila';
 await db.query(`update profiles set tz = $1 where id = $2`, [tz, P]);
 const hhmm = (await db.query(`select to_char((now() - interval '1 hour') at time zone $1, 'HH24:MI') t`, [tz])).rows[0].t;
@@ -325,6 +326,85 @@ await as(C, `insert into storage.objects values ('media', $1)`, [`${P}/a.m4a`]);
 await fails(as(X, `insert into storage.objects values ('media', $1)`, [`${P}/b.m4a`]), /row-level security/);
 assert.equal((await as(P, `select * from storage.objects`)).rows.length, 1);
 assert.equal((await as(X, `select * from storage.objects`)).rows.length, 0);
+
+// a patient without a caregiver handles the medicines alone; with one, the caregiver does; records from before a change of hands stay as they are
+const S = person(90), A = person(91), B = person(92);
+for (const [id, role, name] of [[S, 'patient', 'Solo'], [A, 'caregiver', 'Ann'], [B, 'caregiver', 'Ben']]) {
+  await db.query(`insert into auth.users values ($1)`, [id]);
+  await as(id, `insert into profiles (id, role, name) values ($1, $2, $3)`, [id, role, name]);
+}
+const give = async (uid, name) => (await as(uid, `insert into medications (patient_id, name, times, added_by, created_at) values ($1, $2, '{08:00}', 'Faked', '2020-01-01') returning id, added_by, updated_by, created_at > now() - interval '1 minute' as fresh`, [S, name])).rows[0];
+const change = async (uid, id, set) => (await as(uid, `update medications set ${set} where id = $1 returning added_by, updated_by`, [id])).rows[0];
+const erase = async (uid, id) => (await as(uid, `delete from medications where id = $1 returning 1`, [id])).rows.length;
+const hire = async (uid) => { const { rows } = await db.query(`select invite_code c from profiles where id = $1`, [S]); assert.equal(await join(uid, rows[0].c), S); };
+const fire = (uid) => as(S, `delete from links where caregiver_id = $1`, [uid]);
+const closed = async (uid, id) => { // stop and skip, nothing else
+  for (const set of [`name = 'x'`, `dose = 'x'`, `times = '{09:00}'`]) await fails(change(uid, id, set), /earlier record/);
+  assert.equal(await erase(uid, id), 0);
+  assert.ok(await change(uid, id, `skip_dates = '{2026-01-01}'`));
+  assert.ok(await change(uid, id, `end_date = current_date - 1`));
+  await fails(change(uid, id, `end_date = null`), /earlier record/); // and not started again
+  await fails(change(uid, id, `end_date = current_date`), /earlier record/);
+};
+
+const solo1 = await give(S, 'Solo 1');
+assert.deepEqual([solo1.added_by, solo1.updated_by, solo1.fresh], ['Solo', null, true]); // not what the app claims
+assert.deepEqual(await change(S, solo1.id, `dose = '1 mg', added_by = 'Faked', updated_by = 'Faked'`), { added_by: 'Solo', updated_by: 'Solo' });
+assert.equal(await erase(S, (await give(S, 'Mistake')).id), 1);
+await fails(give(A, 'x'), /row-level security/); // a stranger
+await db.exec(`set role anon`);
+await fails(db.query(`insert into medications (patient_id, name, times) values ('${S}', 'x', '{08:00}')`), /row-level security/); // not logged in
+await db.exec(`reset role`);
+await fails(as(S, `update profiles set alone_since = 'epoch' where id = $1`, [S]), /permission denied/);
+
+await hire(A);
+await fails(give(S, 'x'), /row-level security/); // now the caregiver does it
+assert.equal(await change(S, solo1.id, `dose = '2 mg'`), undefined);
+assert.equal(await erase(S, solo1.id), 0);
+await closed(A, solo1.id); // from before Ann
+assert.equal((await db.query(`select updated_by from medications where id = $1`, [solo1.id])).rows[0].updated_by, 'Ann');
+const ann1 = await give(A, 'Ann 1');
+assert.equal(ann1.added_by, 'Ann');
+assert.equal((await change(A, ann1.id, `skip_dates = '{2026-01-01}'`)).updated_by, null); // skipping a day is not a change
+await as(A, `select set_patient_editing($1, 5)`, [S]);
+assert.equal((await change(S, ann1.id, `dose = '3 mg'`)).updated_by, 'Solo');
+assert.equal(await erase(S, ann1.id), 0); // unlocked, but only caregivers delete
+
+await hire(B); // a second caregiver, later
+await closed(B, solo1.id);
+await fails(change(B, ann1.id, `dose = '9 mg'`), /earlier record/);
+assert.ok(await change(A, ann1.id, `dose = '4 mg'`)); // Ann still can
+await as(A, `insert into storage.objects values ('media', $1), ('media', $2)`, [`${S}/used.m4a`, `${S}/old.m4a`]);
+await change(A, ann1.id, `audio_path = '${S}/used.m4a'`);
+assert.deepEqual((await as(B, `delete from storage.objects where name like $1 returning name`, [`${S}/%`])).rows, [{ name: `${S}/old.m4a` }]); // not one a medicine uses
+
+// two doses from now, one answered, one missed; and one still open
+const dose = (n) => `(select date_trunc('minute', now()) - interval '${n} hours')`;
+await db.query(`insert into doses (medication_id, scheduled_at, patient_id, status, acted_at) values
+  ($1, ${dose(1)}, $2, 'taken', now()), ($1, ${dose(2)}, $2, 'missed', null), ($1, ${dose(3)}, $2, 'missed', null), ($1, ${dose(4)}, $2, 'pending', null)`, [ann1.id, S]);
+const answer = async (uid, n, set) => (await as(uid, `update doses set ${set} where medication_id = $1 and scheduled_at = ${dose(n)} returning 1`, [ann1.id])).rows.length;
+assert.equal(await answer(B, 2, `status = 'taken', acted_at = now()`), 0); // from before Ben
+await fire(B);
+await as(A, `select set_patient_editing($1, 0)`, [S]);
+await fails(give(S, 'x'), /row-level security/); // Ann is still there
+await as(A, `select set_patient_editing($1, 5)`, [S]);
+await as(A, `select set_late_taking($1, 'off')`, [S]);
+await fire(A);
+assert.deepEqual((await db.query(`select edit_until, late_taking from profiles where id = $1`, [S])).rows, [{ edit_until: null, late_taking: 'now' }]);
+await closed(S, ann1.id); // the patient alone again
+assert.equal((await as(S, `select added_by from medications where id = $1`, [ann1.id])).rows[0].added_by, 'Ann'); // still readable
+assert.ok(await change(S, (await give(S, 'Solo 2')).id, `dose = '1 mg'`));
+assert.equal(await answer(S, 1, `status = 'missed', acted_at = null`), 0);
+assert.equal(await answer(S, 2, `status = 'taken', acted_at = now()`), 0);
+assert.equal(await answer(S, 3, `status = 'taken', acted_at = now() - interval '3 hours'`), 1); // answered in time, uploaded late
+assert.equal(await answer(S, 4, `status = 'taken', acted_at = now()`), 1); // was still open
+
+await hire(A); // Ann comes back: new again
+await fails(change(A, ann1.id, `dose = '5 mg'`), /earlier record/);
+await as(A, `select delete_me()`); // a caregiver who deletes their account also leaves the patient alone
+assert.ok(await give(S, 'Solo 3'));
+await as(S, `select delete_me()`);
+await db.query(`delete from auth.users where id = $1`, [B]);
 
 // invite-code guessing is rate limited
 for (let i = 0; i < 10; i++) assert.equal((await as(X, `select link_patient('ZZZZZZZZ') as id`)).rows[0].id, null);

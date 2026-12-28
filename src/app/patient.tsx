@@ -18,7 +18,7 @@ import { allowAlarms, allowNotifications } from '@/lib/permissions';
 import { doseKey, DUE_WINDOW_MIN, dueDoses, formatDay, formatMoment, mascotMood, nextDose, toDay, todayDoses, type Med } from '@/lib/schedule';
 import { load, save } from '@/lib/store';
 import { myId, supabase } from '@/lib/supabase';
-import { sync } from '@/lib/sync';
+import { skipDay, sync } from '@/lib/sync';
 import { called } from '@/lib/titles';
 
 const TABS = { today: ['home', 'Today'], meds: ['pill', 'Medicines'], calendar: ['calendar', 'Calendar'], people: ['people', 'People'] } as const;
@@ -37,21 +37,22 @@ export default function Patient() {
   const [{ now, meds, log, account, lateTaking }, setLocal] = useState(snapshot);
   const [tab, setTab] = useState<keyof typeof TABS>('today');
   const [perm, setPerm] = useState<AlarmPermissionResponse>();
-  const [me, setMe] = useState<{ invite_code: string; edit_until: string | null; caregivers: { id: string; name: string; title: string }[] }>();
+  const [me, setMe] = useState<{ invite_code: string; edit_until: string | null; alone_since: string; since: string | null /* may change medicines added after this; null = none */; caregivers: { id: string; name: string; title: string }[] }>();
 
   const refresh = useCallback(async () => {
     setLocal(snapshot());
     setPerm(await AlarmScheduler.getPermissionsAsync());
     const id = await myId();
     if (!id) return;
-    const [{ data: p }, { data: links }] = await Promise.all([
-      supabase.from('profiles').select('invite_code, edit_until, late_taking').eq('id', id).single(),
+    const [{ data: p }, { data: links }, { data: since }] = await Promise.all([
+      supabase.from('profiles').select('invite_code, edit_until, late_taking, alone_since').eq('id', id).single(),
       supabase.from('links').select('caregiver_id, caregiver_title, profiles!links_caregiver_id_fkey(name)').eq('patient_id', id),
+      supabase.rpc('handles_since', { patient: id }),
     ]);
-    if (!p) return;
-    save('lateTaking', p.late_taking);
+    if (!p || !links) return;
+    save('lateTaking', links.length ? p.late_taking : 'any'); // without a caregiver nobody limits it
     setLocal(snapshot());
-    setMe({ ...p, caregivers: (links ?? []).map((l: any) => ({ id: l.caregiver_id, name: l.profiles?.name || 'Your caregiver', title: l.caregiver_title })) });
+    setMe({ ...p, since, caregivers: links.map((l: any) => ({ id: l.caregiver_id, name: l.profiles?.name || 'Your caregiver', title: l.caregiver_title })) });
   }, []);
 
   useFocusEffect(useCallback(() => { sync()?.then(refresh); refresh(); }, [refresh]));
@@ -75,13 +76,15 @@ export default function Patient() {
     refresh();
   }
 
-  /** Marks an unconfirmed dose as taken: not possible when it is late and the caregiver does not allow that. */
-  const take = (med: Med, doseAt: number) => lateTaking === 'off' && now - doseAt >= DUE_WINDOW_MIN * 60_000 ? undefined
+  /** Marks an unconfirmed dose as taken: not possible when it is late and the caregiver does not allow that, nor when it is from before the last caregiver left. */
+  const take = (med: Med, doseAt: number) => (lateTaking === 'off' && now - doseAt >= DUE_WINDOW_MIN * 60_000) || (me && doseAt < Date.parse(me.alone_since)) ? undefined
     : () => router.push({ pathname: '/took', params: { medId: med.id, doseAt: String(doseAt), title: `${med.name} ${med.dose}`.trim() } });
 
   const { invite_code: code, edit_until: editUntil, caregivers = [] } = me ?? {};
-  const canEdit = !!account && !!editUntil && Date.parse(editUntil) > now; // only for show: the server decides
-  const openMed = (medId?: string) => router.push({ pathname: '/caregiver/med', params: { patientId: account!, medId } });
+  const alone = !!me && !caregivers.length; // then the patient does what a caregiver would
+  const canEdit = !!account && !!me?.since && (alone || Date.parse(editUntil!) > now); // only for show: the server decides
+  const openMed = (medId?: string) => router.push({ pathname: '/caregiver/med', params: { patientId: account!, medId, alone: alone ? '1' : undefined } });
+  const skip = async (med: Med, day: string, on: boolean) => { if (await skipDay(med, day, on)) { await sync(); refresh(); } };
   const due = dueDoses(meds, log, now);
   const next = nextDose(meds, now);
   const today = todayDoses(meds, log, now);
@@ -125,7 +128,7 @@ export default function Patient() {
           ) : (
             <>
               <Txt kind="title" color={c.onHero}>No medicines yet</Txt>
-              <Txt color={c.onHeroMuted}>{caregivers.length ? 'Your caregiver adds them for you.' : 'Share your code with your caregiver. They add them for you.'}</Txt>
+              <Txt color={c.onHeroMuted}>{caregivers.length ? 'Your caregiver adds them for you.' : 'Add them yourself, or share your code with a caregiver who does it for you.'}</Txt>
             </>
           )}
         </Sky>}
@@ -135,11 +138,12 @@ export default function Patient() {
         <Button key={med.id + doseAt} icon="pill" size="lg" label={`Take ${med.name}`}
           onPress={() => router.push({ pathname: '/call', params: { medId: med.id, doseAt: String(doseAt) } })} />
       ))}
-      {tab === 'today' && !meds.length && !caregivers.length && <Button icon="share" label="Show my code" onPress={() => setTab('people')} />}
+      {tab === 'today' && !meds.length && alone && canEdit && <Button icon="add" label="Add medicine" onPress={() => openMed()} />}
+      {tab === 'today' && !meds.length && !caregivers.length && <Button icon="share" kind="soft" label="Show my code" onPress={() => setTab('people')} />}
       {tab === 'today' && <SaveAccount />}
       {tab === 'today' && problem && <Notice text={problem[0]} button={problem[1]} onPress={() => fix(problem[2])} />}
 
-      {tab === 'calendar' && account && <Calendar patientId={account} meds={meds} log={log} onTake={take} />}
+      {tab === 'calendar' && account && <Calendar patientId={account} meds={meds} log={log} onTake={take} onSkip={alone && canEdit ? skip : undefined} />}
 
       {tab === 'meds' && (
         <>
@@ -148,8 +152,8 @@ export default function Patient() {
             ? <MedList meds={meds} onOpen={canEdit ? (m) => openMed(m.id) : undefined} />
             : <Txt muted>No medicines yet.</Txt>}
           <Group>
-            <Row left={<IconTile name={canEdit ? 'unlock' : 'lock'} />} title={canEdit ? 'You can edit your medicines' : 'Medicines are locked'}
-              subtitle={canEdit ? `Until ${formatMoment(editUntil)}` : 'To add or change one, ask your caregiver to allow it.'} />
+            <Row left={<IconTile name={canEdit ? 'unlock' : 'lock'} />} title={canEdit ? alone ? 'You manage your medicines' : 'You can edit your medicines' : 'Medicines are locked'}
+              subtitle={canEdit && alone ? 'When you add a caregiver, they manage them for you.' : canEdit ? `Until ${formatMoment(editUntil!)}` : 'To add or change one, ask your caregiver to allow it.'} />
           </Group>
         </>
       )}
@@ -176,7 +180,7 @@ export default function Patient() {
         </Group>
       )}
       {tab === 'people' && <Card>
-        <Txt>{caregivers.length ? 'Share this code to add another caregiver. You can have up to 3.' : 'Nobody yet. Share this code to connect.'}</Txt>
+        <Txt>{caregivers.length ? 'Share this code to add another caregiver. You can have up to 3.' : 'Nobody yet. Share this code to connect. Your caregiver then manages your medicines.'}</Txt>
         <View style={{ flexDirection: 'row', gap: 5 }} accessible accessibilityLabel={`Your code: ${code ? code.split('').join(' ') : 'loading'}`}>
           {(code ?? '········').split('').map((ch, i) => (
             <View key={i} style={{ flex: 1, height: 48, borderRadius: r.tile, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: c.tint }}>

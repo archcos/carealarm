@@ -6,14 +6,16 @@ import { DoseList } from '@/components/dose-list';
 import { useTheme } from '@/components/theme';
 import { Button, Card, Icon, Txt, type IconName } from '@/components/ui';
 import { dayDoses, dayState, formatDay, formatTaken, toDay, weekdayName, type DayState, type DoseLog, type DoseRow, type Med } from '@/lib/schedule';
+import { load } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 
-/** A month of medicine: taken, missed, not yet or skipped. Tap a day for its doses. `todayOnly` shows just today's, without skipping. `onSkip` (caregiver) lets a coming day be skipped. `onTake` gives what marking an unconfirmed dose as taken does, if that is allowed; a caregiver can also change a taken one. */
+/** A month of medicine: taken, missed, not yet or skipped. Tap a day for its doses. `todayOnly` shows just today's, without skipping. `onSkip` (whoever handles the medicines) lets a coming day be skipped. `onTake` gives what marking an unconfirmed dose as taken does, if that is allowed; a caregiver can also change a taken one. */
 export function Calendar({ patientId, meds, log = {}, todayOnly, onSkip, onTake }: {
   patientId: string; meds: Med[]; log?: DoseLog; todayOnly?: boolean; onSkip?: (med: Med, day: string, skip: boolean) => void;
   onTake?: (med: Med, doseAt: number) => (() => void) | undefined;
 }) {
   const { c, r } = useTheme();
+  const [isCaregiver] = useState(() => load('role') === 'caregiver');
   const [now, setNow] = useState(() => Date.now());
   const today = toDay(new Date(now));
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
@@ -58,7 +60,7 @@ export function Calendar({ patientId, meds, log = {}, todayOnly, onSkip, onTake 
 
   function skip(med: Med, on: boolean) {
     if (!on) return onSkip!(med, picked, false);
-    Alert.alert(`Skip ${med.name}?`, `It will not ring on ${formatDay(picked)}. The patient's phone needs internet before then to get this change.`, [
+    Alert.alert(`Skip ${med.name}?`, `It will not ring on ${formatDay(picked)}.${isCaregiver ? " The patient's phone needs internet before then to get this change." : ''}`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Skip this day', style: 'destructive', onPress: () => onSkip!(med, picked, true) },
     ]);
@@ -104,11 +106,11 @@ export function Calendar({ patientId, meds, log = {}, todayOnly, onSkip, onTake 
       {pickedDate && <Txt kind="heading" style={{ marginTop: 12 }}>{formatDay(picked)}{doses.length ? '' : ' · No medicine'}</Txt>}
       {doses.length > 0 && (
         <DoseList doses={doses.map(({ med, doseAt, state, actedAt }) => {
-            const take = state === 'missed' || state === 'waiting' || (onSkip && state === 'taken') ? onTake?.(med, doseAt) : undefined;
+            const take = state === 'missed' || state === 'waiting' || (isCaregiver && state === 'taken') ? onTake?.(med, doseAt) : undefined;
             const [icon, word, color] = look[state];
             return { med, doseAt, icon, color, status: state === 'taken' && actedAt ? `${word} at ${formatTaken(actedAt, doseAt)}` : word,
-              onPress: onSkip && take, // a caregiver taps the row; the patient has a button
-              right: take && !onSkip ? <Button size="sm" kind="pale" label="I took it" onPress={take} />
+              onPress: isCaregiver ? take : undefined, // a caregiver taps the row; the patient has a button
+              right: take && !isCaregiver ? <Button size="sm" kind="pale" label="I took it" onPress={take} />
                 : onSkip && !todayOnly && picked >= today && (state === 'skipped' || state === 'later')
                 ? <Button size="sm" kind="soft" label={state === 'skipped' ? 'Undo skip' : 'Skip day'} onPress={() => skip(med, state !== 'skipped')} /> : undefined };
           })} />

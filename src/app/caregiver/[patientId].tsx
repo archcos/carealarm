@@ -1,6 +1,5 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert } from 'react-native';
 
 import { Calendar } from '@/components/calendar';
 import { CallList } from '@/components/call-list';
@@ -9,7 +8,7 @@ import { MedList } from '@/components/med-list';
 import { Button, Group, IconTile, Row, Screen, TabBar, Txt } from '@/components/ui';
 import { type Med } from '@/lib/schedule';
 import { supabase } from '@/lib/supabase';
-import { sync } from '@/lib/sync';
+import { skipDay, sync } from '@/lib/sync';
 import { called } from '@/lib/titles';
 
 const TABS = { today: ['home', 'Today'], meds: ['pill', 'Medicines'], calendar: ['calendar', 'Calendar'], settings: ['settings', 'Settings'] } as const;
@@ -20,23 +19,24 @@ export default function PatientMeds() {
   const name = person ? called(person.name, person.title, '') : given;
   const [tab, setTab] = useState<keyof typeof TABS>('today');
   const [meds, setMeds] = useState<Med[]>();
+  const [since, setSince] = useState(0); // doses from before this caregiver came cannot be changed; the server decides
 
   useFocusEffect(useCallback(() => {
     sync(); // back from changing a medicine: move this phone's reminders too
     supabase.from('links').select('patient_title, profiles!links_patient_id_fkey(name)').eq('patient_id', patientId).maybeSingle()
       .then(({ data }: { data: any }) => data && setPerson({ name: data.profiles.name, title: data.patient_title }));
+    supabase.rpc('handles_since', { patient: patientId }).then(({ data }) => data && setSince(Date.parse(data)));
     supabase.from('medications').select('*').eq('patient_id', patientId).order('name').then(({ data }) => data && setMeds(data));
   }, [patientId]));
 
   async function skip(med: Med, day: string, on: boolean) {
-    const skip_dates = [...(med.skip_dates ?? []).filter((d) => d !== day), ...(on ? [day] : [])];
-    const { error } = await supabase.from('medications').update({ skip_dates }).eq('id', med.id);
-    if (error) return Alert.alert('Not saved', 'Check your internet and try again.');
+    const skip_dates = await skipDay(med, day, on);
+    if (!skip_dates) return;
     sync();
     setMeds((all) => all?.map((m) => (m.id === med.id ? { ...m, skip_dates } : m)));
   }
 
-  const markDose = (med: Med, doseAt: number) => () =>
+  const markDose = (med: Med, doseAt: number) => doseAt < since ? undefined : () =>
     router.push({ pathname: '/took', params: { medId: med.id, doseAt: String(doseAt), title: `${med.name} ${med.dose}`.trim() } });
   const openMed = (medId?: string) => router.push({ pathname: '/caregiver/med', params: { patientId, medId } });
 

@@ -36,7 +36,7 @@ export default function Person() {
   }
 
   const confirmRemove = () => Alert.alert(`Remove ${name}?`, role === 'patient'
-    ? 'They can no longer see your medicines or call you. You get a new code, so they cannot come back with the old one.'
+    ? 'They can no longer see your medicines or call you. You get a new code, so they cannot come back with the old one. Without any caregiver you manage your medicines yourself. The ones you have now can then be stopped, but not changed.'
     : 'You stop seeing their medicines and getting alerts. Their reminders keep ringing. To come back you need their code.', [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Remove', style: 'destructive', onPress: remove },
