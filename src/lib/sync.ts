@@ -8,7 +8,7 @@ import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
 
 import { syncAlarms } from './alarms';
-import { doseKey, DUE_WINDOW_MIN, mergeAnswers, planRings, SNOOZE_MIN, type DoseEntry, type DoseRow, type Med } from './schedule';
+import { doseKey, DUE_WINDOW_MIN, mergeAnswers, planRings, SNOOZE_MIN, toUpload, type DoseEntry, type DoseRow, type Med } from './schedule';
 import { load, save } from './store';
 import { myId, supabase } from './supabase';
 
@@ -68,13 +68,7 @@ export async function pullAndPush() {
 
   const known = new Set(meds.map((m) => m.id));
   const outbox = load('outbox');
-  // last answer per dose: Postgres refuses an upsert that touches a row twice, and the outbox would be stuck
-  const last = new Map(outbox
-    .filter((r) => known.has(r.medication_id))
-    // an old snooze must not undo a caregiver's "taken"
-    .filter((r) => r.status === 'taken' || load('log')[doseKey(r.medication_id, Date.parse(r.scheduled_at))]?.status !== 'taken')
-    .map((r) => [r.medication_id + r.scheduled_at, { ...r, patient_id: id }]));
-  const rows = [...last.values()];
+  const rows = toUpload(outbox, load('log'), known, Date.now()).map((r) => ({ ...r, patient_id: id }));
   const { error: upErr } = rows.length
     ? await supabase.from('doses').upsert(rows, { onConflict: 'medication_id,scheduled_at' })
     : { error: null };

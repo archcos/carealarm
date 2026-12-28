@@ -14,7 +14,7 @@ create table public.profiles (
   invite_code text unique default public.gen_invite_code(),
   push_token text, -- Expo push token: caregiver alerts; on an Android patient it also wakes the phone for video calls
   voip_token text, -- iOS patient only: PushKit VoIP token for video calls (sent to APNs by the livekit-token function)
-  tz text,
+  tz text check (tz is null or timestamptz 'epoch' at time zone tz is not null), -- an unknown zone gives an error here, not later in the jobs that alert everybody
   edit_until timestamptz, -- patient only: may add and edit medicines until then; set by set_patient_editing()
   late_taking text not null default 'now' check (late_taking in ('off', 'now', 'any')), -- patient only: may mark a missed dose as taken; set by set_late_taking()
   premium_until timestamptz, -- caregiver only: Premium until then; nobody can set it from the app
@@ -37,7 +37,7 @@ create table public.medications (
   times text[] not null check (cardinality(times) between 1 and 12),
   weekdays smallint[] check (cardinality(weekdays) > 0 and weekdays <@ '{0,1,2,3,4,5,6}'), -- 0 = Sunday; null = any day
   every_days int not null default 1 check (every_days between 1 and 90), -- counted from start_date
-  start_date date,
+  start_date date check (isfinite(start_date)),
   end_date date check (end_date >= start_date),
   skip_dates date[] not null default '{}', -- days the caregiver cancelled
   audio_path text,
@@ -48,7 +48,7 @@ create table public.medications (
 
 create table public.doses (
   medication_id uuid references public.medications on delete cascade,
-  scheduled_at timestamptz,
+  scheduled_at timestamptz check (scheduled_at > '2020-01-01Z' and scheduled_at < '2100-01-01Z'), -- an endless date would break the alerts for everybody
   patient_id uuid not null references public.profiles on delete cascade,
   status text not null check (status in ('pending', 'taken', 'snoozed', 'missed')),
   acted_at timestamptz,
@@ -287,8 +287,8 @@ create function public.with_mascot(msg jsonb, mood text) returns jsonb language 
 $$;
 
 -- Every 5 min: doses still unconfirmed 40 min after their time become "missed" and caregivers get a
--- free push via Expo's push service (which relays to FCM/APNs). Works even when the patient's phone is
--- offline or dead, because the phone uploads its planned doses ahead of time.
+-- free push via Expo's push service (which relays to FCM/APNs). Works even when the patient's phone has been
+-- offline or dead for days: a dose the phone did not plan ahead of time is added here when its time comes.
 create function public.alert_missed_doses() returns void
 language plpgsql security definer set search_path = '' as $$
 declare msgs jsonb;
@@ -302,6 +302,16 @@ begin
     where d.status in ('pending', 'snoozed')
       and not public.is_dose_time(m, d.scheduled_at at time zone coalesce(p.tz, 'Asia/Manila'))
   );
+
+  -- the phone uploads only the next days it rings. Looks back an hour, so a late or skipped run loses nothing;
+  -- not to before the medicine was added or changed
+  insert into public.doses (medication_id, scheduled_at, patient_id, status)
+  select m.id, t, m.patient_id, 'pending'
+  from public.medications m
+  join public.profiles p on p.id = m.patient_id
+  cross join generate_series(date_trunc('minute', now()) - interval '1 hour', now(), interval '1 minute') t
+  where t >= m.updated_at and public.is_dose_time(m, t at time zone coalesce(p.tz, 'Asia/Manila'))
+  on conflict do nothing;
 
   with missed as (
     update public.doses set status = 'missed'

@@ -36,7 +36,7 @@ export default function Took() {
         .eq('medication_id', params.medId).eq('scheduled_at', new Date(doseAt).toISOString()).select('medication_id');
       setBusy(false);
       if (error) return Alert.alert('Not saved', 'Check your internet and try again.');
-      if (!data.length) return Alert.alert('Not saved', "The patient's phone has not sent this dose yet. It needs to be online first.");
+      if (!data.length) return Alert.alert('Not saved', 'This dose is not ready to be marked yet. Try again in 5 minutes.');
     } else if (when) await recordDose(params.medId, doseAt, 'taken', when.getTime());
     if (when) setThanks(true);
     else router.back();

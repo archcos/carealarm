@@ -28,13 +28,15 @@ export default function EditMed() {
   const [stored, setStored] = useState<string[]>([]); // the recordings this medicine has on the server
   const [filming, setFilming] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [loaded, setLoaded] = useState<boolean | 'failed'>(!medId); // saving a form that is not filled in yet would erase the medicine's message
 
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recState = useAudioRecorderState(recorder);
 
   useEffect(() => {
-    if (!medId) return;
+    if (!medId || loaded !== false) return;
     supabase.from('medications').select('*').eq('id', medId).single().then(async ({ data }) => {
+      setLoaded(data ? true : 'failed');
       if (!data) return;
       setName(data.name);
       setDose(data.dose);
@@ -48,7 +50,7 @@ export default function EditMed() {
       const { data: link } = await supabase.storage.from('media').createSignedUrl(path, 3600);
       setMessage((now) => (now === saved ? { ...saved, uri: link?.signedUrl ?? null } : now)); // it may be deleted by now
     });
-  }, [medId, isPatient]);
+  }, [medId, isPatient, loaded]);
 
   // stop at the plan's limit: reminder sounds must stay short for the patient's download and attention
   useEffect(() => {
@@ -100,8 +102,9 @@ export default function EditMed() {
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: async () => {
         const { error } = await supabase.from('medications').delete().eq('id', medId!);
-        if (error) Alert.alert('Not deleted', error.message);
-        else router.back();
+        if (error) return Alert.alert('Not deleted', error.message);
+        if (stored.length) await supabase.storage.from('media').remove(stored).then(({ error }) => error && console.warn('recording', error));
+        router.back();
       } },
     ]);
   }
@@ -112,6 +115,12 @@ export default function EditMed() {
       { text: 'Delete', style: 'destructive', onPress: () => setMessage(undefined) },
     ]);
 
+  if (loaded !== true) return (
+    <Screen>
+      <Txt muted>{loaded ? 'Could not open this medicine. Check your internet and try again.' : 'Loading…'}</Txt>
+      {loaded && <Button label="Try again" onPress={() => setLoaded(false)} />}
+    </Screen>
+  );
   if (filming) return <VideoRecorder onDone={(uri) => { setFilming(false); if (uri) setMessage({ kind: 'video', uri }); }} />;
 
   return (

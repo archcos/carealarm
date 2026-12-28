@@ -34,6 +34,8 @@ Native modules are required, so **Expo Go will not work**. Use a development bui
 
 **Upgrading a database made before the mascot was in caregiver alerts:** then run [supabase/add-mascot-alerts.sql](supabase/add-mascot-alerts.sql) once. The app needs no update for it. The alerts load the pictures in [supabase/mascot](supabase/mascot) from this project's public `mascot` storage bucket. For another project, upload them to its own bucket and change the address in `with_mascot()`.
 
+**Upgrading a database made before missed doses were reported for phones offline for days:** then run [supabase/add-offline-alerts.sql](supabase/add-offline-alerts.sql) once. The app needs no update for it.
+
 Tests: `npm test` checks the scheduling logic. `npm run test:db` runs the schema, row-level security, rate limit and missed-dose alert job against an in-memory Postgres.
 
 ## Plans and limits
@@ -92,7 +94,7 @@ Supabase sends the emails, so set this up in its dashboard under **Authenticatio
 | Taken-dose push to caregivers, with the day's progress (database trigger, Expo push API) | `tell_dose_taken()` in [supabase/schema.sql](supabase/schema.sql) |
 | Live video calls: token, ringing, call screens | [livekit-token](supabase/functions/livekit-token/index.ts), [src/lib/calls.ts](src/lib/calls.ts), [src/app/video.tsx](src/app/video.tsx) (see [Phase 2](#phase-2-live-video-calls)) |
 
-The patient's phone uploads its planned doses ahead of time as `pending`. Because of that, the server can still alert caregivers when the patient's phone is off, dead or offline. A late "taken" from the phone overwrites "missed" and does not send a second alert.
+The patient's phone uploads its planned doses ahead of time as `pending`, and `alert_missed_doses()` adds any it did not plan when their time comes. Because of that, the server can still alert caregivers when the patient's phone is off, dead or offline, also for days. A late "taken" from the phone overwrites "missed" and does not send a second alert.
 
 Ringing uses [`react-native-alarm-scheduler`](https://github.com/prashantrajm/react-native-alarm-scheduler):
 
@@ -206,7 +208,7 @@ If you already ran an older `schema.sql`, add the new pieces by hand: the `voip_
 ## Known limits
 
 - Logging in and switching accounts need internet. After that the patient's phone works offline.
-- Medicine changes reach the patient's phone when it next syncs: on app open, after each answered call, or through the background task (Android about every 15 min; iOS whenever the OS decides). Changes made while the patient's phone is offline can't produce missed-dose alerts until it syncs. The caregiver screen shows "Last online" for this reason.
+- Medicine changes reach the patient's phone when it next syncs: on app open, after each answered call, or through the background task (Android about every 15 min; iOS whenever the OS decides). Until then it rings by the old schedule, while missed-dose alerts already follow the new one. The caregiver screen shows "Last online" for this reason.
 - Times are the patient's local wall-clock time. Doses already planned keep their original instant if the patient travels across time zones.
 - On iOS < 26, at most 60 rings are queued (the iOS limit is 64). They are topped up on each sync.
 - Supabase pauses free projects after a week with no API traffic. Patients' regular syncs keep it awake, but check this during testing pauses.

@@ -168,6 +168,27 @@ assert.match(sent[0].body[0].body, /^Lola Rosa has not confirmed Metformin 500mg
 console.log('push body:', sent[0].body[0].body);
 assert.match(sent[0].body[0].richContent.image, /mascot\/worried\.png$/);
 
+// a phone that has been offline for days planned nothing: its missed dose is still reported, once
+const offline = async (change = '') => {
+  await db.exec('begin; delete from doses; delete from net.sent');
+  await db.query(`update medications set updated_at = now() - interval '1 day', times = array[to_char((now() - interval '50 minutes') at time zone $1, 'HH24:MI')]`, [tz]);
+  await db.exec(`${change}; select alert_missed_doses(); select alert_missed_doses()`);
+  const { rows } = await db.query(`select body from net.sent`);
+  await db.exec('rollback');
+  return rows.flatMap((r) => r.body).length;
+};
+assert.equal(await offline(), 1);
+assert.equal(await offline(`update medications set updated_at = now() - interval '5 minutes'`), 0); // added after that time
+assert.equal(await offline(`update medications set times = array[to_char((now() - interval '20 minutes') at time zone '${tz}', 'HH24:MI')]`), 0); // not late yet
+assert.equal(await offline(`insert into doses select id, date_trunc('minute', now() - interval '50 minutes'), patient_id, 'taken' from medications`), 0);
+
+// values that would stop the alerts for everybody are refused
+await fails(as(P, `update profiles set tz = 'Mars/Base' where id = $1`, [P]), /not recognized/);
+for (const day of ['infinity', '-infinity']) {
+  await fails(as(P, `insert into doses (medication_id, scheduled_at, patient_id, status) values ($1, $3, $2, 'pending')`, [med, P, day]), /check constraint/);
+  await fails(as(C, `update medications set start_date = $2 where id = $1`, [med, day]), /check constraint/);
+}
+
 // at medicine time: one push per patient to each caregiver. In a transaction, so now() stays in one minute
 const reminds = async (offset, after = '') => {
   await db.exec('begin; delete from net.sent');

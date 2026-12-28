@@ -1,7 +1,7 @@
 // Run: npm test   (Node's built-in runner; strips TS types natively)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dayDoses, dayState, describeRepeat, doseKey, dueDoses, fallbackMed, mascotMood, mergeAnswers, nextDose, pickedRing, planRings, RETRY_MIN, snoozeChoices, soundIsRight, todayDoses, type DoseRow, type Med } from './schedule.ts';
+import { dayDoses, dayState, describeRepeat, doseKey, dueDoses, fallbackMed, mascotMood, mergeAnswers, nextDose, pickedRing, planRings, RETRY_MIN, snoozeChoices, soundIsRight, todayDoses, toUpload, type DoseRow, type Med } from './schedule.ts';
 
 const at = (h: number, m = 0, dayOffset = 0) => new Date(2026, 11, 8 + dayOffset, h, m).getTime();
 const med: Med = { id: 'm1', name: 'Metformin', dose: '500mg', times: ['08:00', '20:00'] };
@@ -56,6 +56,16 @@ test('a skipped dose stops ringing and is not due; the next one still rings', ()
   const row = (status: DoseRow['status']): DoseRow => ({ medication_id: 'm1', scheduled_at: new Date(at(8)).toISOString(), status, acted_at: null });
   assert.deepEqual(mergeAnswers(log, [row('missed')], []), log);
   assert.equal(mergeAnswers(log, [row('taken')], [])[doseKey('m1', at(8))].status, 'taken');
+});
+
+test('toUpload sends the last answer per dose, and no snooze that is too late', () => {
+  const row = (status: 'taken' | 'snoozed', medication_id = 'm1') => ({ medication_id, scheduled_at: new Date(at(8)).toISOString(), status });
+  const known = new Set(['m1']);
+  assert.deepEqual(toUpload([row('snoozed'), row('taken'), row('taken', 'deleted')], {}, known, at(8, 5)), [row('taken')]);
+  assert.deepEqual(toUpload([row('snoozed')], {}, known, at(8, 39)), [row('snoozed')]);
+  assert.deepEqual(toUpload([row('snoozed')], {}, known, at(8, 40)), []); // the server called it missed
+  assert.deepEqual(toUpload([row('taken')], {}, known, at(23)), [row('taken')]);
+  assert.deepEqual(toUpload([row('snoozed')], { [doseKey('m1', at(8))]: { status: 'taken', at: at(8, 2) } }, known, at(8, 5)), []);
 });
 
 test('the ring speaks, except the retry nobody answered', () => {

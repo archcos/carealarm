@@ -183,6 +183,16 @@ export function mergeAnswers(log: DoseLog, rows: DoseRow[], outbox: { medication
   return merged;
 }
 
+/** The answers to send: the last one per dose, as Postgres refuses an upsert that touches a row twice, and the outbox would be stuck. */
+export function toUpload<R extends { medication_id: string; scheduled_at: string; status: 'taken' | 'snoozed' }>(outbox: R[], log: DoseLog, known: Set<string>, now: number): R[] {
+  return [...new Map(outbox
+    .filter((r) => known.has(r.medication_id))
+    // an old snooze must not undo a caregiver's "taken", nor reopen a dose the server called missed: that alerts the caregivers again
+    .filter((r) => r.status === 'taken'
+      || (now - Date.parse(r.scheduled_at) < DUE_WINDOW_MIN * 60_000 && log[doseKey(r.medication_id, Date.parse(r.scheduled_at))]?.status !== 'taken'))
+    .map((r) => [r.medication_id + r.scheduled_at, r])).values()];
+}
+
 /** One calendar day: what happened (`rows`: the server's doses of that day), or what is planned. Past days without a record stay empty. */
 // shortcut: plans in this phone's time zone; use the patient's profiles.tz if caregivers abroad see doses at the wrong hour
 export function dayDoses<M extends Med>(meds: M[], rows: DoseRow[], log: DoseLog, date: Date, now: number) {

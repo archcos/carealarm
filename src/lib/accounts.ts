@@ -17,7 +17,7 @@ function remember(session: Session, profile: { role: Role; name: string }) {
 }
 
 /** The active session; null when logged out. Throws when offline, which is not the same as logged out. */
-async function activeSession() {
+export async function activeSession() {
   const { data, error } = await supabase.auth.getSession();
   if (error && isAuthRetryableFetchError(error)) throw error;
   return data.session;
@@ -162,9 +162,14 @@ export const deleteAccount = (shown: string) => withoutSync(async () => {
   if (!id) throw new Error('You were signed out. Please log in again.');
   if (id !== shown) throw new Error('Another account is open now. Please try again.');
   if (load('role') === 'patient') {
-    const { data: files, error } = await supabase.storage.from('media').list(id);
-    if (error) throw error;
-    if (files.length) await supabase.storage.from('media').remove(files.map((f) => `${id}/${f.name}`));
+    for (;;) { // the list comes in parts
+      const { data: files, error } = await supabase.storage.from('media').list(id);
+      if (error) throw error;
+      if (!files.length) break;
+      const { data: removed, error: failed } = await supabase.storage.from('media').remove(files.map((f) => `${id}/${f.name}`));
+      if (failed) throw failed;
+      if (!removed.length) throw new Error('Some recordings could not be deleted. Please try again.');
+    }
   }
   const { error } = await supabase.rpc('delete_me');
   if (error) throw error;

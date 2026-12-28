@@ -38,18 +38,21 @@ export default function Video() {
   useEffect(() => {
     connected.current = stopped.current = answered.current = false;
     logged.current = undefined;
+    let current = true; // a slow answer to an earlier try must not end this one
     AudioSession.startAudioSession();
     callToken(peerId, ring === '1')
       .then((c) => {
+        if (!current) return;
         logged.current = c.logId;
         if (c.limited) stop('limit');
         else if (ring === '1' && !c.rang) stop('not-reachable');
         else setConn(c);
       })
-      .catch(() => stop('failed'));
+      .catch(() => current && stop('failed'));
     // weak data: if the room isn't up in 15 s, stop waiting
     const t = setTimeout(() => !connected.current && stop('failed'), CONNECT_MS);
     return () => {
+      current = false;
       clearTimeout(t);
       AudioSession.stopAudioSession();
       if (logged.current && answered.current) updateCall(logged.current, { ended_at: new Date().toISOString() });
