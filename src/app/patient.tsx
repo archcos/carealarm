@@ -118,7 +118,7 @@ export default function Patient() {
             <>
               <Txt color={c.onHeroMuted}>{nextDay} · {until(next.doseAt - now)}</Txt>
               <Txt kind="display" color={c.onHero}>{clock(next.doseAt)}</Txt>
-              <Txt kind="heading" color={c.onHero}>{next.med.name} {next.med.dose}</Txt>
+              <Txt kind="heading" color={c.onHero} detail={next.med.dose}>{next.med.name}</Txt>
             </>
           ) : meds.length > 0 ? (
             <Txt kind="title" color={c.onHero}>No more medicine planned</Txt>
@@ -161,7 +161,7 @@ export default function Patient() {
             const mark = state === 'past' || state === 'skipped' ? take(med, doseAt) : undefined; // a due dose has its button above
             const again = log[doseKey(med.id, doseAt)]?.snoozeUntil;
             const [icon, color, status] = again && again > now ? ['snooze', c.warn, `Rings again at ${clock(again)}`] as const : look[state];
-            return { med, doseAt, icon, color, status, right: mark && <Button size="sm" label="I took it" onPress={mark} /> };
+            return { med, doseAt, icon, color, status, right: mark && <Button size="sm" kind="pale" label="I took it" onPress={mark} /> };
           })} />
         </>
       )}

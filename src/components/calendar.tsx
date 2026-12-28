@@ -107,7 +107,8 @@ export function Calendar({ patientId, meds, log = {}, todayOnly, onSkip, onTake 
             const take = state === 'missed' || state === 'waiting' || (onSkip && state === 'taken') ? onTake?.(med, doseAt) : undefined;
             const [icon, word, color] = look[state];
             return { med, doseAt, icon, color, status: state === 'taken' && actedAt ? `${word} at ${formatTaken(actedAt, doseAt)}` : word,
-              right: take ? <Button size="sm" kind={state === 'taken' ? 'soft' : 'primary'} label={!onSkip ? 'I took it' : state === 'waiting' ? 'Mark' : 'Change'} onPress={take} />
+              onPress: onSkip && take, // a caregiver taps the row; the patient has a button
+              right: take && !onSkip ? <Button size="sm" kind="pale" label="I took it" onPress={take} />
                 : onSkip && !todayOnly && picked >= today && (state === 'skipped' || state === 'later')
                 ? <Button size="sm" kind="soft" label={state === 'skipped' ? 'Undo skip' : 'Skip day'} onPress={() => skip(med, state !== 'skipped')} /> : undefined };
           })} />

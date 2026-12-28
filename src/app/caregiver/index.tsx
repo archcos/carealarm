@@ -1,12 +1,12 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, AppState, Linking, View } from 'react-native';
+import { Alert, AppState, Linking, Pressable, View } from 'react-native';
 
 import { Greeting } from '@/components/greeting';
 import { SaveAccount } from '@/components/save-account';
 import { Sky } from '@/components/sky';
 import { useTheme } from '@/components/theme';
-import { Avatar, Button, Field, Group, IconTile, Notice, Row, Screen, Section, Txt } from '@/components/ui';
+import { Avatar, Button, Field, Group, Icon, Notice, Row, Screen, Section, Txt } from '@/components/ui';
 import { myId, supabase } from '@/lib/supabase';
 import { registerPush, sync } from '@/lib/sync';
 import { called } from '@/lib/titles';
@@ -84,13 +84,23 @@ export default function Caregiver() {
   const missedBy = (patients ?? []).filter((p) => missed[p.id]).sort((a, b) => missed[b.id] - missed[a.id]);
   const others = (patients ?? []).filter((p) => !missed[p.id]);
   const medicines = (n: number) => (n === 1 ? '1 medicine' : `${n} medicines`);
-  const seen = (p: Patient) => p.last_seen
-    ? `Last online ${new Date(p.last_seen).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`
+  const isToday = (when: string) => new Date(when).toDateString() === new Date().toDateString();
+  const seen = (p: Patient) => p.last_seen // a missed row has less room: no date when it is today
+    ? `Last online ${new Date(p.last_seen).toLocaleString([], { ...(missed[p.id] && isToday(p.last_seen) ? {} : { month: 'short', day: 'numeric' }), hour: 'numeric', minute: '2-digit' })}`
     : 'Phone not online yet';
   const person = (p: Patient) => (
-    <Row key={p.id} left={<Avatar name={p.name || 'Patient'} size={48} />} title={p.name || 'Patient'} subtitle={missed[p.id] ? `Missed ${medicines(missed[p.id])} today\n${seen(p)}` : seen(p)}
-      right={missed[p.id] ? <IconTile name="cross" color={c.bad} /> : undefined}
+    <Row key={p.id} left={<Avatar name={p.name || 'Patient'} size={48} />} title={p.name || 'Patient'} alert={missed[p.id] ? `Missed ${medicines(missed[p.id])}` : undefined} subtitle={seen(p)}
       onPress={() => router.push({ pathname: '/caregiver/[patientId]', params: { patientId: p.id, name: p.name } })} />
+  );
+  const missedPerson = (p: Patient) => (
+    <View key={p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <View style={{ flex: 1 }}>{person(p)}</View>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Video call ${p.name || 'Patient'}`} hitSlop={4}
+        onPress={() => router.push({ pathname: '/video', params: { peerId: p.id, ring: '1', name: p.name } })}
+        style={({ pressed }) => ({ width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: c.tint, borderWidth: 1, borderColor: c.primary, opacity: pressed ? 0.6 : 1 })}>
+        <Icon name="video" size={22} />
+      </Pressable>
+    </View>
   );
 
   return (
@@ -117,7 +127,7 @@ export default function Caregiver() {
       {!!missedBy.length && (
         <>
           <Section>Missed medicine today</Section>
-          <Group>{missedBy.map(person)}</Group>
+          <Group>{missedBy.map(missedPerson)}</Group>
         </>
       )}
       {!!others.length && (

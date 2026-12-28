@@ -6,7 +6,7 @@ export function MedList({ meds, onOpen }: { meds: Med[]; onOpen?: (med: Med) => 
   return (
     <Group>
       {meds.map((m) => (
-        <Row key={m.id} left={<IconTile name={m.video_path ? 'video' : m.audio_path ? 'mic' : 'pill'} />} title={`${m.name} ${m.dose}`.trim()}
+        <Row key={m.id} left={<IconTile name={m.video_path ? 'video' : m.audio_path ? 'mic' : 'pill'} />} title={m.name} detail={m.dose}
           subtitle={`${m.times.map(formatTime).join(' · ')}\n${describeRepeat(m)}${m.video_path ? ' · Video message' : m.audio_path ? ' · Voice message' : ''}`}
           onPress={onOpen && (() => onOpen(m))} />
       ))}

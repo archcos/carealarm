@@ -1,6 +1,6 @@
 // Pure: turns the user's appearance choices into colors, sizes and corners. Tested for readable contrast.
 
-// hero = the flat sky behind white text, [night, day]; primary/bright = buttons in light/dark mode; accent = highlights on the hero, and the tint of the page
+// hero = the flat sky behind white text, [night, day]; primary/bright = buttons in light/dark mode; accent = highlights on the hero
 export const THEMES = {
   care: { name: 'CareAlarm', hero: ['#06382F', '#0F7A5F'], primary: '#0F7A5F', bright: '#6EDBB4', accent: '#FFB8C9' }, // the logo's colors
   sky: { name: 'Sky', hero: ['#12288A', '#2563EB'], primary: '#2457D6', bright: '#93B8FF', accent: '#FFD166' },
@@ -60,7 +60,7 @@ function palette(theme: ThemeId, vision: Vision, dark: boolean) {
       }
     : {
         ...shared, primary, onPrimary: '#FFFFFF',
-        bg: mix('#FFFFFF', accent, 0.2), card: '#FFFFFF', tint: mix('#FFFFFF', primary, 0.1), line: mix('#FFFFFF', primary, 0.24),
+        bg: '#FAF8F4', card: '#FFFFFF', tint: mix('#FFFFFF', primary, 0.1), line: mix('#FFFFFF', primary, 0.24),
         text: mix('#0C1114', primary, 0.16), muted: mix('#566069', primary, 0.2),
         onStatus: '#FFFFFF',
       };

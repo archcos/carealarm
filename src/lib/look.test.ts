@@ -22,7 +22,7 @@ test('every theme is readable (WCAG AA, 4.5:1) in light and dark', () => {
         ['accent button', c.onAccent, c.accent], ['hero start', c.onHero, c.hero[0]], ['hero end', c.onHero, c.hero[1]], 
         ...Object.entries(c.sky).flatMap(([phase, colors]) => colors.flatMap((color): [string, string, string][] => [[`${phase} sky`, c.onHero, color], [`${phase} sky muted`, c.onHeroMuted, color]])),
         ['good', c.onStatus, c.good], ['bad', c.onStatus, c.bad], ['warn', c.onStatus, c.warn],
-        ['bad/card', c.bad, c.card], ['warn/card', c.warn, c.card], ['good/card', c.good, c.card],
+        ['bad/card', c.bad, c.card], ['bad/bg', c.bad, c.bg], ['warn/card', c.warn, c.card], ['good/card', c.good, c.card],
       ];
       for (const [name, a, b] of pairs) assert.ok(contrast(a, b) >= 4.5, `${theme} ${vision} ${mode} ${name}: ${contrast(a, b).toFixed(2)}`);
     }

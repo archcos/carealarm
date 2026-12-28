@@ -61,8 +61,8 @@ export default function Took() {
     <Screen>
       {isCaregiver && <Stack.Screen options={{ title: 'Taken or not taken' }} />}
       <Group><Row left={<IconTile name="pill" />} title={params.title} subtitle={`Planned for ${formatMoment(doseAt)}`} /></Group>
-      <Button size="lg" icon="check" label={`${who} took it now`} disabled={busy} onPress={() => save(new Date())} />
-      {isCaregiver && <Button size="lg" icon="cross" kind="bad" label="They did not take it" disabled={busy} onPress={() => save(null)} />}
+      <Button icon="check" label={`${who} took it now`} disabled={busy} onPress={() => save(new Date())} />
+      {isCaregiver && <Button size="sm" icon="cross" kind="softBad" label="They did not take it" disabled={busy} onPress={() => save(null)} />}
 
       {anyTime && (
         <>

@@ -62,7 +62,8 @@ const KINDS = {
   display: [42, 700], title: [24, 700], heading: [17, 600], body: [16, 400], small: [14.5, 400], label: [14, 600],
 } as const;
 
-export function Txt({ kind = 'body', color, muted, center, style, ...props }: TextProps & { kind?: keyof typeof KINDS; color?: string; muted?: boolean; center?: boolean }) {
+/** `detail`: more words on the same line, never bold, such as a dose. */
+export function Txt({ kind = 'body', color, muted, center, detail, style, children, ...props }: TextProps & { kind?: keyof typeof KINDS; color?: string; muted?: boolean; center?: boolean; detail?: string }) {
   const { c, fs, font } = useTheme();
   const [size, weight] = KINDS[kind];
   return (
@@ -73,8 +74,10 @@ export function Txt({ kind = 'body', color, muted, center, style, ...props }: Te
         { fontSize: fs(size), lineHeight: fs(size * (size > 20 ? 1.15 : 1.4)), letterSpacing: size > 20 ? -0.4 : 0, color: color ?? (muted ? c.muted : c.text), ...font(weight) },
         center && { textAlign: 'center' },
         style,
-      ]}
-    />
+      ]}>
+      {children}
+      {!!detail && <Text style={font(400)}> {detail}</Text>}
+    </Text>
   );
 }
 
@@ -131,14 +134,14 @@ export const Section = ({ children }: { children: ReactNode }) => (
   <Txt kind="heading" accessibilityRole="header" style={{ marginTop: 14 }}>{children}</Txt>
 );
 
-type Kind = 'primary' | 'soft' | 'accent' | 'glass' | 'good' | 'bad' | 'warn';
+type Kind = 'primary' | 'pale' | 'soft' | 'softBad' | 'accent' | 'glass' | 'good' | 'bad' | 'warn';
 
 export function Button({ label, onPress, kind = 'primary', icon: name, size = 'md', disabled, style }: {
   label: string; onPress: () => void; kind?: Kind; icon?: IconName; size?: 'sm' | 'md' | 'lg'; disabled?: boolean; style?: StyleProp<ViewStyle>;
 }) {
   const { c, r, fs, font } = useTheme();
   const [bg, fg] = {
-    primary: [c.primary, c.onPrimary], soft: ['transparent', c.primary], accent: [c.accent, c.onAccent], glass: ['#FFFFFF2E', '#FFFFFF'],
+    primary: [c.primary, c.onPrimary], pale: [c.tint, c.primary], soft: ['transparent', c.primary], softBad: ['transparent', c.bad], accent: [c.accent, c.onAccent], glass: ['#FFFFFF2E', '#FFFFFF'],
     good: [c.good, c.onStatus], bad: [c.bad, c.onStatus], warn: [c.warn, c.onStatus],
   }[kind];
   const height = { sm: 40, md: 52, lg: 64 }[size];
@@ -152,7 +155,7 @@ export function Button({ label, onPress, kind = 'primary', icon: name, size = 'm
       hitSlop={size === 'sm' ? 4 : 0} // keeps a 48pt target
       style={({ pressed }) => [
         styles.button,
-        { minHeight: height, paddingHorizontal: size === 'sm' ? 14 : 18, borderRadius: r.control, backgroundColor: bg, borderWidth: kind === 'soft' ? 2 : 0, borderColor: c.primary },
+        { minHeight: height, paddingHorizontal: size === 'sm' ? 14 : 18, borderRadius: r.control, backgroundColor: bg, borderWidth: kind === 'soft' || kind === 'softBad' ? 2 : kind === 'pale' ? 1 : 0, borderColor: fg },
         { opacity: disabled ? 0.45 : pressed ? 0.75 : 1 },
         style,
       ]}>
@@ -217,9 +220,9 @@ export function Group({ children }: { children: ReactNode }) {
   );
 }
 
-/** One line of a Group. Tappable (with a chevron) when it has onPress. */
-export function Row({ left, title, subtitle, right, color, onPress, disabled, role = 'button', checked }: {
-  left?: ReactNode; title: string; subtitle?: string; right?: ReactNode; color?: string; onPress?: () => void; disabled?: boolean; role?: 'button' | 'radio'; checked?: boolean;
+/** One line of a Group. Tappable (with a chevron) when it has onPress. `alert`: a red line under the title. */
+export function Row({ left, title, detail, alert, subtitle, right, color, onPress, disabled, role = 'button', checked }: {
+  left?: ReactNode; title: string; detail?: string; alert?: string; subtitle?: string; right?: ReactNode; color?: string; onPress?: () => void; disabled?: boolean; role?: 'button' | 'radio'; checked?: boolean;
 }) {
   const { c } = useTheme();
   return (
@@ -232,7 +235,8 @@ export function Row({ left, title, subtitle, right, color, onPress, disabled, ro
       style={({ pressed }) => [styles.row, { opacity: disabled ? 0.45 : pressed ? 0.6 : 1 }]}>
       {left}
       <View style={{ flex: 1, gap: 1 }}>
-        <Txt kind="heading" color={color}>{title}</Txt>
+        <Txt kind="heading" color={color} detail={detail}>{title}</Txt>
+        {!!alert && <Txt kind="label" color={c.bad}>{alert}</Txt>}
         {!!subtitle && <Txt kind="small" muted>{subtitle}</Txt>}
       </View>
       {right ?? (onPress && <Icon name="chevron" color={c.muted} />)}
