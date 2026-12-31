@@ -1,8 +1,7 @@
 // Shared building blocks. All colors, sizes and corners come from useTheme(), so Appearance can change them.
+import { Image } from 'expo-image';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { StatusBar } from 'expo-status-bar';
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import semiBold from 'expo-symbols/androidWeights/semiBold';
 import { Children, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, { cubicBezier, FadeIn, LayoutAnimationConfig, useReducedMotion } from 'react-native-reanimated';
@@ -11,51 +10,47 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/components/theme';
 import { skyPhase } from '@/lib/look';
 
-type Names = Exclude<SymbolViewProps['name'], string>;
-const icon = (ios: Names['ios'], md: Names['android']): Names => ({ ios, android: md, web: md });
+// CareAlarm's own icons, one color each: Icon tints them. Soft parts are see-through, not a second color.
 const icons = {
-  add: icon('plus', 'add'),
-  alarm: icon('alarm.fill', 'alarm'),
-  answer: icon('phone.fill', 'call'),
-  back: icon('chevron.left', 'chevron_left'),
-  battery: icon('battery.25', 'battery_alert'),
-  bell: icon('bell.fill', 'notifications'),
-  calendar: icon('calendar', 'calendar_month'),
-  check: icon('checkmark', 'check'),
-  chevron: icon('chevron.right', 'chevron_right'),
-  clock: icon('clock.fill', 'schedule'),
-  cross: icon('xmark', 'close'),
-  flip: icon('arrow.triangle.2.circlepath.camera.fill', 'cameraswitch'),
-  hangUp: icon('phone.down.fill', 'call_end'),
-  heart: icon('heart.fill', 'favorite'),
-  home: icon('house.fill', 'home'),
-  lock: icon('lock.fill', 'lock'),
-  logOut: icon('rectangle.portrait.and.arrow.right', 'logout'),
-  mic: icon('mic.fill', 'mic'),
-  micOff: icon('mic.slash.fill', 'mic_off'),
-  moon: icon('moon.fill', 'bedtime'),
-  palette: icon('paintpalette.fill', 'palette'),
-  people: icon('person.2.fill', 'group'),
-  pill: icon('pills.fill', 'medication'),
-  play: icon('play.fill', 'play_arrow'),
-  record: icon('record.circle', 'radio_button_checked'),
-  settings: icon('slider.horizontal.3', 'tune'),
-  share: icon('square.and.arrow.up', 'share'),
-  skip: icon('forward.fill', 'skip_next'),
-  snooze: icon('zzz', 'snooze'),
-  star: icon('star.fill', 'star'),
-  stop: icon('stop.fill', 'stop'),
-  sun: icon('sun.max.fill', 'light_mode'),
-  trash: icon('trash.fill', 'delete'),
-  unlock: icon('lock.open.fill', 'lock_open'),
-  video: icon('video.fill', 'videocam'),
-  warning: icon('exclamationmark.triangle.fill', 'warning'),
+  add: require('@/assets/icons/add.svg'),
+  alarm: require('@/assets/icons/alarm.svg'),
+  answer: require('@/assets/icons/answer.svg'),
+  back: require('@/assets/icons/back.svg'),
+  bell: require('@/assets/icons/bell.svg'),
+  calendar: require('@/assets/icons/calendar.svg'),
+  check: require('@/assets/icons/check.svg'),
+  chevron: require('@/assets/icons/chevron.svg'),
+  clock: require('@/assets/icons/clock.svg'),
+  cross: require('@/assets/icons/cross.svg'),
+  flip: require('@/assets/icons/flip.svg'),
+  hangUp: require('@/assets/icons/hangUp.svg'),
+  heart: require('@/assets/icons/heart.svg'),
+  home: require('@/assets/icons/home.svg'),
+  lock: require('@/assets/icons/lock.svg'),
+  logOut: require('@/assets/icons/logOut.svg'),
+  mic: require('@/assets/icons/mic.svg'),
+  micOff: require('@/assets/icons/micOff.svg'),
+  palette: require('@/assets/icons/palette.svg'),
+  people: require('@/assets/icons/people.svg'),
+  pill: require('@/assets/icons/pill.svg'),
+  play: require('@/assets/icons/play.svg'),
+  record: require('@/assets/icons/record.svg'),
+  settings: require('@/assets/icons/settings.svg'),
+  share: require('@/assets/icons/share.svg'),
+  skip: require('@/assets/icons/skip.svg'),
+  snooze: require('@/assets/icons/snooze.svg'),
+  star: require('@/assets/icons/star.svg'),
+  stop: require('@/assets/icons/stop.svg'),
+  trash: require('@/assets/icons/trash.svg'),
+  unlock: require('@/assets/icons/unlock.svg'),
+  video: require('@/assets/icons/video.svg'),
+  warning: require('@/assets/icons/warning.svg'),
 };
 export type IconName = keyof typeof icons;
 
 export function Icon({ name, size = 20, color }: { name: IconName; size?: number; color?: string }) {
   const { c } = useTheme();
-  return <SymbolView name={icons[name]} size={size} tintColor={color ?? c.primary} weight={{ ios: 'semibold', android: semiBold }} />;
+  return <Image source={icons[name]} tintColor={color ?? c.primary} style={{ width: size, height: size }} aria-hidden importantForAccessibility="no-hide-descendants" />;
 }
 
 const KINDS = {
@@ -330,7 +325,7 @@ export function TabBar<T extends string>({ tabs, value, onChange }: { tabs: Reco
           return (
             <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(k)} style={styles.tab}>
               <View style={{ height: 32, justifyContent: 'center' }}>
-                <Icon name={name} size={26} color={c.muted} />
+                <Animated.View style={{ opacity: on ? 0 : 1, ...glide('opacity', 200) }}><Icon name={name} size={26} color={c.muted} /></Animated.View>
                 <Animated.View style={{ ...styles.tabIcon, opacity: on ? 1 : 0, ...glide('opacity', 200) }}><Icon name={name} size={26} /></Animated.View>
               </View>
               {/* four words must fit next to each other, so they grow less than other text */}
