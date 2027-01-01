@@ -28,6 +28,7 @@ export default function EditMed() {
   const [message, setMessage] = useState<Message>(); // a voice or a video, never both
   const [stored, setStored] = useState<string[]>([]); // the recordings this medicine has on the server
   const [filming, setFilming] = useState(false);
+  const [pickingTime, setPickingTime] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState<boolean | 'failed'>(!medId); // saving a form that is not filled in yet would erase the medicine's message
 
@@ -79,7 +80,7 @@ export default function EditMed() {
 
   async function save() {
     if (!name.trim() || !schedule.times.length) return Alert.alert('Check the form', 'Enter a name and add at least one alarm time.');
-    if (!nextDose([{ id: '', name, dose, ...schedule }], Date.now())) return Alert.alert('This would never ring', 'Check the days and dates: they are empty or already over.');
+    if (!nextDose([{ id: '', name, dose, ...schedule }], Date.now())) return Alert.alert('This would never ring', 'Check the days, dates and times: they are empty or have already passed.');
     setSaving(true);
     try {
       const type = message?.kind === 'voice' ? 'audio/mp4' : Platform.OS === 'ios' ? 'video/quicktime' : 'video/mp4';
@@ -151,7 +152,7 @@ export default function EditMed() {
     <Screen>
       <Field label="Medicine name" value={name} onChangeText={setName} placeholder="e.g. Metformin" />
       <Field label="Dose" value={dose} onChangeText={setDose} placeholder="e.g. 500mg, 1 tablet" />
-      <SchedulePicker value={schedule} onChange={setSchedule} />
+      <SchedulePicker value={schedule} onChange={setSchedule} onPicking={setPickingTime} />
 
       {!isPatient && <Section>Reminder message (optional)</Section>}
       {!isPatient && <Card>
@@ -174,7 +175,7 @@ export default function EditMed() {
         )}
       </Card>}
 
-      <Button label={saving ? 'Saving…' : 'Save'} disabled={saving || recState.isRecording} onPress={save} />
+      <Button label={saving ? 'Saving…' : pickingTime ? 'Set the alarm time first' : 'Save'} disabled={saving || pickingTime || recState.isRecording} onPress={save} />
       {medId && (!isPatient || alone) && <Button label="Delete medicine" icon="trash" kind="soft" onPress={remove} />}
     </Screen>
   );

@@ -1,12 +1,12 @@
 // "I took it", for a dose that was not confirmed when it rang. The patient answers, or a caregiver for them, who can also say it was not taken.
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert } from 'react-native';
+import { Alert, View } from 'react-native';
 
 import { Answered, ANSWERED_MS } from '@/components/answered';
-import { Picker } from '@/components/schedule-picker';
+import { DayPicker, TimePicker } from '@/components/pickers';
 import { Button, Group, IconTile, Row, Screen, Section } from '@/components/ui';
-import { formatDay, formatMoment, formatTime, fromDay, toDay, toTime } from '@/lib/schedule';
+import { formatDay, formatMoment, formatTime, toDay, toTime } from '@/lib/schedule';
 import { load } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { recordDose } from '@/lib/sync';
@@ -42,13 +42,11 @@ export default function Took() {
     else router.back();
   }
 
-  function pick(to: Date) {
-    const next = new Date(at);
-    if (picking === 'date') next.setFullYear(to.getFullYear(), to.getMonth(), to.getDate());
-    else next.setHours(to.getHours(), to.getMinutes());
-    setAt(next);
+  function pick(day: string, time: string) {
+    setAt(new Date(Math.min(Date.parse(`${day}T${time}:00`), Date.now()))); // yesterday's 9 PM may not have come yet today
     setPicking(undefined);
   }
+  const toggle = (what: 'date' | 'time') => setPicking(picking === what ? undefined : what);
 
   const who = isCaregiver ? 'They' : 'I';
   if (thanks) return (
@@ -68,10 +66,15 @@ export default function Took() {
         <>
           <Section>Took it at another time?</Section>
           <Group>
-            <Row left={<IconTile name="calendar" />} title="Date" subtitle={formatDay(toDay(at))} onPress={() => setPicking('date')} />
-            <Row left={<IconTile name="clock" />} title="Time" subtitle={formatTime(toTime(at))} onPress={() => setPicking('time')} />
+            <View>
+              <Row left={<IconTile name="calendar" />} title="Date" subtitle={formatDay(toDay(at))} onPress={() => toggle('date')} />
+              {picking === 'date' && <DayPicker value={toDay(at)} min={toDay(new Date(doseAt))} max={toDay(new Date())} onPick={(day) => pick(day, toTime(at))} />}
+            </View>
+            <View>
+              <Row left={<IconTile name="clock" />} title="Time" subtitle={formatTime(toTime(at))} onPress={() => toggle('time')} />
+              {picking === 'time' && <TimePicker value={toTime(at)} max={toDay(at) === toDay(new Date()) ? toTime(new Date()) : undefined} onPick={(time) => pick(toDay(at), time)} />}
+            </View>
           </Group>
-          {picking && <Picker key={picking} mode={picking} value={at} min={fromDay(toDay(new Date(doseAt)))} max={new Date()} onPick={pick} onClose={() => setPicking(undefined)} />}
           <Button kind="soft" label={`${who} took it ${formatMoment(at.getTime())}`} disabled={busy || !!picking} onPress={() => save(at)} />
         </>
       )}

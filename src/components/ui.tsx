@@ -294,14 +294,14 @@ export function Backdrop({ children }: { children: ReactNode }) {
   );
 }
 
-/** Pick one of a few options. */
-export function Segmented<T extends string>({ options, value, onChange }: { options: Record<T, string>; value: T; onChange: (v: T) => void }) {
+/** Pick one of a few options. `locked`: one that cannot be picked now. */
+export function Segmented<T extends string>({ options, value, locked, onChange }: { options: Record<T, string>; value: T; locked?: T; onChange: (v: T) => void }) {
   const { c, r, fs, font } = useTheme();
   return (
     <View accessibilityRole="radiogroup" style={[styles.segmented, { backgroundColor: c.tint, borderRadius: r.control }]}>
       {(Object.keys(options) as T[]).map((k) => (
-        <Pressable key={k} accessibilityRole="radio" accessibilityState={{ checked: k === value }} onPress={() => onChange(k)} hitSlop={{ top: 4, bottom: 4 }}
-          style={[styles.segment, { borderRadius: Math.max(r.control - 3, 2) }, k === value && { backgroundColor: c.primary }]}>
+        <Pressable key={k} accessibilityRole="radio" accessibilityState={{ checked: k === value, disabled: k === locked }} disabled={k === locked} onPress={() => onChange(k)} hitSlop={{ top: 4, bottom: 4 }}
+          style={[styles.segment, { borderRadius: Math.max(r.control - 3, 2) }, k === value && { backgroundColor: c.primary }, k === locked && { opacity: 0.35 }]}>
           <Text style={{ fontSize: fs(13.5), color: k === value ? c.onPrimary : c.text, textAlign: 'center', ...font(500) }}>{options[k]}</Text>
         </Pressable>
       ))}

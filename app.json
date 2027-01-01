@@ -112,7 +112,11 @@
       [
         "expo-build-properties",
         {
-          "android": { "buildArchs": ["arm64-v8a", "x86_64"], "enableMinifyInReleaseBuilds": false }
+          "android": {
+            "buildArchs": ["arm64-v8a", "x86_64"],
+            "enableMinifyInReleaseBuilds": false,
+            "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { <init>(); }"
+          }
         }
       ]
     ],

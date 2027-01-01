@@ -1,10 +1,19 @@
 // Run: npm test   (Node's built-in runner; strips TS types natively)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dayDoses, dayState, describeRepeat, doseKey, dueDoses, fallbackMed, mascotMood, medHistory, mergeAnswers, nextDose, pickedRing, planRings, RETRY_MIN, snoozeChoices, soundIsRight, stopped, todayDoses, toUpload, type DoseRow, type Med } from './schedule.ts';
+import { dayDoses, dayState, describeRepeat, doseKey, dueDoses, fallbackMed, hour24, mascotMood, medHistory, mergeAnswers, nextDose, pickedRing, planRings, RETRY_MIN, snoozeChoices, soonest, soundIsRight, stopped, todayDoses, toUpload, type DoseRow, type Med } from './schedule.ts';
 
 const at = (h: number, m = 0, dayOffset = 0) => new Date(2026, 11, 8 + dayOffset, h, m).getTime();
 const med: Med = { id: 'm1', name: 'Metformin', dose: '500mg', times: ['08:00', '20:00'] };
+
+test('12 AM is midnight and 12 PM is noon', () => {
+  assert.deepEqual([[12, false], [1, false], [11, false], [12, true], [1, true], [11, true]].map(([h, pm]) => hour24(h as number, pm as boolean)), [0, 1, 11, 12, 13, 23]);
+  assert.deepEqual([hour24(15, false), hour24(0, true)], [3, 12]); // switching AM and PM keeps the hour
+});
+
+test('the first time left today is the next minute, and there is none at 11:59 PM', () => {
+  assert.deepEqual([at(9), at(9, 59), at(23, 58), at(23, 59)].map(soonest), ['09:01', '10:00', '23:59', '24:00']);
+});
 
 test('a stopped medicine never rings again, started or not', () => {
   for (const m of [med, { ...med, start_date: '2026-12-01', every_days: 3 }, { ...med, start_date: '2026-12-08' }, { ...med, start_date: '2026-12-20', end_date: '2026-12-30', skip_dates: ['2026-12-21'] }] as Med[]) {

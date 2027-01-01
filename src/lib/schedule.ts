@@ -38,6 +38,11 @@ export const isSettled = (entry?: DoseEntry) => entry?.status === 'taken' || ent
 const pad = (n: number) => String(n).padStart(2, '0');
 export const toTime = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 export const toDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** The first clock time that is still to come today; 24:00 when today has none left. */
+export const soonest = (now: number) => {
+  const next = new Date(now + 60_000);
+  return toDay(next) === toDay(new Date(now)) ? toTime(next) : '24:00';
+};
 export const fromDay = (day: string) => {
   const [y, m, d] = day.split('-').map(Number);
   return new Date(y, m - 1, d);
@@ -54,6 +59,9 @@ export function formatTime(hhmm: string): string {
   const [h, m] = hhmm.split(':').map(Number);
   return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 }
+
+/** An hour on the clock face (1-12, or already 0-23) as 0-23: 12 AM is midnight, 12 PM is noon. */
+export const hour24 = (hour: number, pm: boolean) => (hour % 12) + (pm ? 12 : 0);
 
 /** "Mon, Wed until Fri, Dec 18" */
 export function describeRepeat(s: Schedule, now = Date.now()): string {

@@ -3,16 +3,16 @@ import { router, useLocalSearchParams } from 'expo-router';
 import * as Speech from 'expo-speech';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useEffect, useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Answered, ANSWERED_MS } from '@/components/answered';
 import type { Mood } from '@/components/mascot';
 import { BigMochi } from '@/components/sky';
+import { TimePicker } from '@/components/pickers';
 import { useTheme } from '@/components/theme';
-import { Picker } from '@/components/schedule-picker';
 import { Backdrop, Button, Card, Rings, Segmented, Txt } from '@/components/ui';
 import { stopRinging } from '@/lib/alarms';
-import { doseKey, pickedRing, RETRY_MIN, SNOOZE_MIN, snoozeChoices, type DoseEntry } from '@/lib/schedule';
+import { doseKey, pickedRing, RETRY_MIN, SNOOZE_MIN, snoozeChoices, soonest, toDay, toTime, type DoseEntry } from '@/lib/schedule';
 import { load } from '@/lib/store';
 import { recordDose } from '@/lib/sync';
 import { raiseVolume, spokenText } from '@/lib/voice';
@@ -58,9 +58,9 @@ export default function Call() {
     else router.replace('/patient');
   }
 
-  function pickTime(time: Date) {
+  function pickTime(time: string) {
     setPicking(false);
-    const ringAt = pickedRing(med!, time, Date.now());
+    const ringAt = pickedRing(med!, new Date(`${toDay(new Date())}T${time}:00`), Date.now());
     if (ringAt === 'past') return Alert.alert('That time has already passed', 'Choose a later time today.');
     if (ringAt === 'next dose') return Alert.alert('Choose an earlier time', `${med!.name} already rings again for its next dose by then.`);
     setPickedAt(ringAt);
@@ -91,26 +91,26 @@ export default function Call() {
 
   return (
     <Backdrop>
-      <View style={styles.top}>
+      {picking ? <Txt kind="heading" color={c.onHero} center>{med.name} {med.dose}</Txt> /* room for the whole picker on a small phone */ : <View style={styles.top}>
         <Txt kind="heading" color={c.onHero}>Medicine time · {clock(Number(doseAt))}</Txt>
         <Txt kind="display" color={c.onHero} center>{med.name}</Txt>
         <Txt kind="title" color={c.onHeroMuted} center>{med.dose}</Txt>
-      </View>
-      {med.videoUri ? <VideoView player={video} style={styles.video} contentFit="contain" nativeControls /> : (
+      </View>}
+      {!picking && (med.videoUri ? <VideoView player={video} style={styles.video} contentFit="contain" nativeControls /> : (
         <View style={styles.center}>
           <Rings size={340} style={{ position: 'absolute' }} />
           <BigMochi mood={mood} />
         </View>
-      )}
+      ))}
       {/* the two answers stay large: a half-asleep patient must not miss them */}
       {picking ? (
-        <View style={{ gap: 12 }}>
+        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end', gap: 12 }}>
           <Card>
             <Txt kind="heading" center>What time today should I ring again?</Txt>
-            <Picker mode="time" value={new Date(Date.now() + 3_600_000)} onPick={pickTime} onClose={() => setPicking(false)} />
+            <TimePicker value={toTime(new Date(Date.now() + 3_600_000))} min={soonest(Date.now())} onPick={pickTime} />
           </Card>
           <Button label="Back" icon="back" kind="glass" onPress={() => setPicking(false)} />
-        </View>
+        </ScrollView>
       ) : <View style={{ gap: 12 }}>
         <Button size="lg" label="I took it" icon="check" kind="accent" onPress={() => decide('taken')} />
         {choices.length > 1 && (

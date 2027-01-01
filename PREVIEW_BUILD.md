@@ -21,7 +21,7 @@ npx eas-cli@latest build -p android --profile preview
 
 | Setting | Value | Where | Why |
 | --- | --- | --- | --- |
-| Code shrinking (R8) | **off**: `"enableMinifyInReleaseBuilds": false` | [app.json](app.json), `expo-build-properties` | Expo 58 turns it on, and the app then crashed on opening |
+| Code shrinking (R8) | **off**: `"enableMinifyInReleaseBuilds": false` | [app.json](app.json), `expo-build-properties` | Expo 58 turns it on, and the app then crashed on opening: R8 removed the constructor of `WorkDatabase_Impl`. The keep rule in `extraProguardRules` fixes that (checked on an emulator, 2027-01-01, up to the login screen). Test with `--profile preview-r8` before turning it on for production: login, an alarm on a locked phone, a missed-dose alert, a video call |
 | Build command | `:app:assembleRelease -PreactNativeArchitectures=arm64-v8a` | [eas.json](eas.json), `preview` | Makes an APK for 64-bit phones only. Larger APKs failed to install with "package appears to be invalid" |
 | Distribution | `internal` | [eas.json](eas.json) | Gives a download link instead of a store file |
 | Environment | `preview` | [eas.json](eas.json) | Loads the variables below |

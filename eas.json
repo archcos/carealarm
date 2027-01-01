@@ -14,6 +14,10 @@
       "environment": "preview",
       "android": { "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=arm64-v8a" }
     },
+    "preview-r8": {
+      "extends": "preview",
+      "android": { "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=arm64-v8a -Pandroid.enableMinifyInReleaseBuilds=true" }
+    },
     "production": {
         "environment": "preview",
         "autoIncrement": true
