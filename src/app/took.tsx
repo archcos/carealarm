@@ -6,18 +6,19 @@ import { Alert, View } from 'react-native';
 import { Answered, ANSWERED_MS } from '@/components/answered';
 import { DayPicker, TimePicker } from '@/components/pickers';
 import { Button, Group, IconTile, Row, Screen, Section } from '@/components/ui';
-import { formatDay, formatMoment, formatTime, toDay, toTime } from '@/lib/schedule';
+import { formatDay, formatMoment, formatTaken, formatTime, toDay, toTime } from '@/lib/schedule';
 import { load } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 import { recordDose } from '@/lib/sync';
 
 export default function Took() {
-  const params = useLocalSearchParams<{ medId: string; doseAt: string; title: string }>();
+  const params = useLocalSearchParams<{ medId: string; doseAt: string; title: string; taken?: string }>();
   const doseAt = Number(params.doseAt);
   const [isCaregiver] = useState(() => load('role') === 'caregiver');
   const [anyTime] = useState(() => isCaregiver || load('lateTaking') === 'any');
   const [at, setAt] = useState(() => new Date(doseAt));
   const [picking, setPicking] = useState<'date' | 'time'>();
+  const [editing, setEditing] = useState(!params.taken); // a dose already taken first shows only what is recorded
   const [busy, setBusy] = useState(false);
   const [thanks, setThanks] = useState(false);
 
@@ -42,6 +43,15 @@ export default function Took() {
     else router.back();
   }
 
+  /** A dose already marked as taken (`params.taken`, caregiver only) is changed only after a warning. */
+  function ask(when: Date | null) {
+    if (!params.taken) return save(when);
+    Alert.alert('Change this dose?', `${params.title} is marked "${params.taken}". Change it to "${when ? `Taken at ${formatTaken(when.getTime(), doseAt)}` : 'Not taken'}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Change it', style: 'destructive', onPress: () => save(when) },
+    ]);
+  }
+
   function pick(day: string, time: string) {
     setAt(new Date(Math.min(Date.parse(`${day}T${time}:00`), Date.now()))); // yesterday's 9 PM may not have come yet today
     setPicking(undefined);
@@ -58,11 +68,12 @@ export default function Took() {
   return (
     <Screen>
       {isCaregiver && <Stack.Screen options={{ title: 'Taken or not taken' }} />}
-      <Group><Row left={<IconTile name="pill" />} title={params.title} subtitle={`Planned for ${formatMoment(doseAt)}`} /></Group>
-      <Button icon="check" label={`${who} took it now`} disabled={busy} onPress={() => save(new Date())} />
-      {isCaregiver && <Button size="sm" icon="cross" kind="softBad" label="They did not take it" disabled={busy} onPress={() => save(null)} />}
+      <Group><Row left={<IconTile name="pill" />} title={params.title} subtitle={`Planned for ${formatMoment(doseAt)}${params.taken ? `\n${params.taken}` : ''}`} /></Group>
+      {!editing && <Button kind="soft" label="Edit" onPress={() => setEditing(true)} />}
+      {editing && <Button icon="check" label={`${who} took it now`} disabled={busy} onPress={() => ask(new Date())} />}
+      {editing && isCaregiver && <Button size="sm" icon="cross" kind="softBad" label="They did not take it" disabled={busy} onPress={() => ask(null)} />}
 
-      {anyTime && (
+      {editing && anyTime && (
         <>
           <Section>Took it at another time?</Section>
           <Group>
@@ -75,7 +86,7 @@ export default function Took() {
               {picking === 'time' && <TimePicker value={toTime(at)} max={toDay(at) === toDay(new Date()) ? toTime(new Date()) : undefined} onPick={(time) => pick(toDay(at), time)} />}
             </View>
           </Group>
-          <Button kind="soft" label={`${who} took it ${formatMoment(at.getTime())}`} disabled={busy || !!picking} onPress={() => save(at)} />
+          <Button kind="soft" label={`${who} took it ${formatMoment(at.getTime())}`} disabled={busy || !!picking} onPress={() => ask(at)} />
         </>
       )}
     </Screen>

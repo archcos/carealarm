@@ -10,10 +10,10 @@ import { dayDoses, dayState, formatDay, formatTaken, fromDay, toDay, type DaySta
 import { load } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 
-/** A month of medicine: taken, missed, not yet or skipped. Tap a day for its doses, or the month's name to jump to another one. `todayOnly` shows just today's, without skipping. `onSkip` (whoever handles the medicines) lets a coming day be skipped. `onTake` gives what marking an unconfirmed dose as taken does, if that is allowed; a caregiver can also change a taken one. */
+/** A month of medicine: taken, missed, not yet or skipped. Tap a day for its doses, or the month's name to jump to another one. `todayOnly` shows just today's, without skipping. `onSkip` (whoever handles the medicines) lets a coming day be skipped. `onTake` gives what marking an unconfirmed dose as taken does, if that is allowed; a caregiver can also change a taken one, and then gets what is recorded (`taken`). */
 export function Calendar({ patientId, meds, log = {}, todayOnly, onSkip, onTake }: {
   patientId: string; meds: Med[]; log?: DoseLog; todayOnly?: boolean; onSkip?: (med: Med, day: string, skip: boolean) => void;
-  onTake?: (med: Med, doseAt: number) => (() => void) | undefined;
+  onTake?: (med: Med, doseAt: number, taken?: string) => (() => void) | undefined;
 }) {
   const { c, r } = useTheme();
   const [isCaregiver] = useState(() => load('role') === 'caregiver');
@@ -96,9 +96,11 @@ export function Calendar({ patientId, meds, log = {}, todayOnly, onSkip, onTake 
       <Txt kind="heading" style={{ marginTop: 12 }}>{formatDay(picked)}{doses.length ? '' : ' · No medicine'}</Txt>
       {doses.length > 0 && (
         <DoseList doses={doses.map(({ med, doseAt, state, actedAt }) => {
-            const take = state === 'missed' || state === 'waiting' || (isCaregiver && state === 'taken') ? onTake?.(med, doseAt) : undefined;
             const [icon, word, color] = look[state];
-            return { med, doseAt, icon, color, status: state === 'taken' && actedAt ? `${word} at ${formatTaken(actedAt, doseAt)}` : word,
+            const status = state === 'taken' && actedAt ? `${word} at ${formatTaken(actedAt, doseAt)}` : word;
+            const take = state === 'missed' || state === 'waiting' ? onTake?.(med, doseAt)
+              : isCaregiver && state === 'taken' ? onTake?.(med, doseAt, status) : undefined;
+            return { med, doseAt, icon, color, status,
               onPress: isCaregiver ? take : undefined, // a caregiver taps the row; the patient has a button
               right: take && !isCaregiver ? <Button size="sm" kind="pale" label="I took it" onPress={take} />
                 : onSkip && !todayOnly && picked >= today && (state === 'skipped' || state === 'later')

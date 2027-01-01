@@ -36,8 +36,8 @@ export default function PatientMeds() {
     setMeds((all) => all?.map((m) => (m.id === med.id ? { ...m, skip_dates } : m)));
   }
 
-  const markDose = (med: Med, doseAt: number) => doseAt < since ? undefined : () =>
-    router.push({ pathname: '/took', params: { medId: med.id, doseAt: String(doseAt), title: `${med.name} ${med.dose}`.trim() } });
+  const markDose = (med: Med, doseAt: number, taken?: string) => doseAt < since ? undefined : () =>
+    router.push({ pathname: '/took', params: { medId: med.id, doseAt: String(doseAt), title: `${med.name} ${med.dose}`.trim(), taken } });
   const openMed = (medId?: string) => router.push({ pathname: '/caregiver/med', params: { patientId, medId } });
 
   return (
