@@ -90,7 +90,8 @@
         {
           "cameraPermission": "Record video reminders and make video calls with your family.",
           "microphonePermission": "Record voice reminders and talk on video calls with your family.",
-          "recordAudioAndroid": true
+          "recordAudioAndroid": true,
+          "barcodeScannerEnabled": false
         }
       ],
       "expo-video",

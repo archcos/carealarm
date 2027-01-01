@@ -24,7 +24,7 @@ export type Vision = keyof typeof VISIONS;
 /** What the sky looks like at an `hour` (7.5 = 7:30). */
 export const skyPhase = (hour: number) => (hour < 5 || hour >= 19 ? 'night' : hour < 7 ? 'dawn' : hour < 17 ? 'day' : 'sunset');
 
-const SCALE = { small: 0.92, normal: 1, large: 1.18, huge: 1.36 };
+const SCALE = { small: 0.92, normal: 1, large: 1.25, huge: 1.45 };
 const CORNERS = { round: { card: 20, control: 14, tile: 10 }, soft: { card: 10, control: 8, tile: 6 }, square: { card: 2, control: 2, tile: 2 } };
 
 export type Look = { theme: ThemeId; vision: Vision; mode: 'system' | 'light' | 'dark'; text: keyof typeof SCALE; shape: keyof typeof CORNERS };
@@ -54,7 +54,7 @@ function palette(theme: ThemeId, vision: Vision, dark: boolean) {
   return dark
     ? {
         ...shared, primary: bright, onPrimary: '#0A1011',
-        bg: mix('#0B0E11', primary, 0.08), card: mix('#15191D', primary, 0.12), tint: mix('#1F252A', primary, 0.2), line: mix('#2A3137', primary, 0.2),
+        bg: mix('#14191D', primary, 0.12), card: mix('#1E252A', primary, 0.14), tint: mix('#283036', primary, 0.2), line: mix('#343D44', primary, 0.2),
         text: mix('#F4F7F8', bright, 0.06), muted: mix('#A6B0B6', bright, 0.14),
         onStatus: '#0A1011',
       }

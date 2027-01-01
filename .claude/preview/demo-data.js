@@ -38,6 +38,8 @@ if (demo === 'alone') {
   tables.profiles.rosa.alone_since = at(9, 0, -10);
   medications.push({ id: 'm5', name: 'Losartan', dose: '50 mg', times: ['07:00'], ...daily, created_at: at(9, 0, -5), added_by: 'Lola Rosa' });
 }
+if (params.has('empty')) { medications.length = doses.length = 0; if (params.get('demo') === 'caregiver') tables.links.length = 0; } // add &empty=1 to see the screens before any medicine or patient is added
+if (params.has('tomorrow')) { doses.length = 0; for (const m of medications) m.start_date = new Date(Date.now() + 864e5).toLocaleDateString('en-CA'); } // add &tomorrow=1: nothing to take today
 if (params.has('hour')) Date.prototype.getHours = () => Number(params.get('hour')); // add &hour=6 (dawn), 12, 18 (sunset) or 21 (night) to see that sky
 if (demo) {
   const put = (k, v) => localStorage.setItem(k, JSON.stringify(v));

@@ -10,12 +10,13 @@ import { Greeting } from '@/components/greeting';
 import { MedList } from '@/components/med-list';
 import { SaveAccount } from '@/components/save-account';
 import { Sky } from '@/components/sky';
+import { Steps } from '@/components/steps';
 import { useTheme } from '@/components/theme';
 import { Avatar, Button, Card, Group, IconTile, Notice, Row, Screen, Section, TabBar, Txt, type IconName } from '@/components/ui';
 import { syncAlarms } from '@/lib/alarms';
 import { registerCallPush } from '@/lib/calls';
 import { allowAlarms, allowNotifications } from '@/lib/permissions';
-import { doseKey, DUE_WINDOW_MIN, dueDoses, formatDay, formatMoment, mascotMood, nextDose, toDay, todayDoses, type Med } from '@/lib/schedule';
+import { dayDoses, doseKey, DUE_WINDOW_MIN, dueDoses, formatDay, formatMoment, mascotMood, nextDose, toDay, todayDoses, type Med } from '@/lib/schedule';
 import { load, save } from '@/lib/store';
 import { myId, supabase } from '@/lib/supabase';
 import { skipDay, sync } from '@/lib/sync';
@@ -168,6 +169,23 @@ export default function Patient() {
             return { med, doseAt, icon, color, status, right: mark && <Button size="sm" kind="pale" label="I took it" onPress={mark} /> };
           })} />
         </>
+      )}
+
+      {tab === 'today' && !today.length && next && (
+        <>
+          <Section>{`${nextDay}'s medicines`}</Section>
+          <DoseList doses={dayDoses(meds, [], log, new Date(next.doseAt), now).map(({ med, doseAt, state }) => {
+            const [icon, color, status] = look[state === 'skipped' ? 'skipped' : 'later'];
+            return { med, doseAt, icon, color, status };
+          })} />
+        </>
+      )}
+      {tab === 'today' && !meds.length && me && (
+        <Steps title="How it works" steps={[
+          ['pill', alone ? 'Add your medicines' : 'Your medicines are added', alone ? 'You can do it, or a caregiver who has your code.' : `${caregivers.map((g) => called(g.name, g.title, '')).join(' or ')} does this. They show up here.`],
+          ['alarm', 'Your phone rings', 'At medicine time it rings like a phone call, even when it is locked.'],
+          ['check', 'Say that you took it', alone ? 'One tap. You can also ask to be reminded again later.' : 'One tap, and your caregiver can see it too.'],
+        ]} />
       )}
 
       {tab === 'people' && <Section>My caregivers</Section>}

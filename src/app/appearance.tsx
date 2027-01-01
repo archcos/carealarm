@@ -28,7 +28,7 @@ export default function Appearance() {
               <View style={{ width: '100%', padding: 3, borderWidth: 2, borderColor: selected ? c.primary : 'transparent', borderRadius: r.card, borderCurve: 'continuous' }}>
                 <View style={{ height: 64, borderRadius: Math.max(r.card - 5, 2), borderCurve: 'continuous', backgroundColor: THEMES[id].hero[1], alignItems: 'center', justifyContent: 'center' }}>
                   <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: THEMES[id].accent, alignItems: 'center', justifyContent: 'center' }}>
-                    {selected && <Icon name="check" size={17} color={c.onAccent} />}
+                    {selected && <Icon name="check" size={16} color={c.onAccent} />}
                   </View>
                 </View>
               </View>

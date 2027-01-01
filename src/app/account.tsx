@@ -6,6 +6,7 @@ import { AccountList, roleName, useLeave } from '@/components/account-list';
 import { Permissions } from '@/components/permissions';
 import { ReminderChoice } from '@/components/reminder-choice';
 import { SaveAccount } from '@/components/save-account';
+import { useTheme } from '@/components/theme';
 import { Avatar, Group, IconTile, Row, Screen, Section, TextButton, Txt } from '@/components/ui';
 import { logOut } from '@/lib/accounts';
 import { isPremium } from '@/lib/plan';
@@ -13,6 +14,7 @@ import { load, type Account } from '@/lib/store';
 import { supabase } from '@/lib/supabase';
 
 export default function AccountScreen() {
+  const { c } = useTheme();
   const [role] = useState(() => load('role'));
   const [me, setMe] = useState<{ id: string; name: string; email?: string; saved: boolean }>();
   const [others, setOthers] = useState<Account[]>([]);
@@ -86,8 +88,10 @@ export default function AccountScreen() {
       </Group>
 
       {/* far from Log out, and only opens a screen that explains it */}
-      <View style={{ marginTop: 32 }}>
-        <TextButton label="Delete my account" disabled={busy} onPress={() => router.push({ pathname: '/delete-account', params: { id: me.id } })} />
+      <View style={{ marginTop: 24 }}>
+        <Group>
+          <Row left={<IconTile name="trash" color={c.bad} />} title="Delete my account" color={c.bad} disabled={busy} onPress={() => router.push({ pathname: '/delete-account', params: { id: me.id } })} />
+        </Group>
       </View>
     </Screen>
   );

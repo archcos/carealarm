@@ -54,7 +54,7 @@ export function Icon({ name, size = 20, color }: { name: IconName; size?: number
 }
 
 const KINDS = {
-  display: [42, 700], title: [24, 700], heading: [17, 600], body: [16, 400], small: [14.5, 400], label: [14, 600],
+  display: [34, 600], title: [21, 600], heading: [15.5, 500], body: [15, 400], small: [13.5, 400], label: [13, 500],
 } as const;
 
 /** `detail`: more words on the same line, never bold, such as a dose. */
@@ -96,13 +96,13 @@ export function SkyFill({ horizon }: { horizon?: boolean }) {
   );
 }
 
-/** `page`: which tab of a TabBar `footer` is shown; another one fades in, at the top again. `sky`: a colored top, up to behind the clock and battery. */
+/** `page`: which tab of a TabBar `footer` is shown; another one fades in, at the top again. `sky`: a colored top, up to behind the clock and battery; `top={false}` when a header is above it. */
 export function Screen({ children, top, footer, page, sky }: { children: ReactNode; top?: boolean; footer?: ReactNode; page?: string; sky?: ReactNode }) {
   const { c, dark } = useTheme();
   const skyColor = useSkyColor();
   const header = useHeaderHeight();
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: sky ? skyColor : c.bg }} edges={top || sky ? ['top'] : []}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: sky ? skyColor : c.bg }} edges={top ?? !!sky ? ['top'] : []}>
     <StatusBar style={sky || dark ? 'light' : 'dark'} />
     <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }} edges={['bottom', 'left', 'right']}>
       <KeyboardAvoidingView style={{ flex: 1 }} enabled={Platform.OS === 'android'} behavior="padding" keyboardVerticalOffset={header}>
@@ -139,33 +139,34 @@ export function Button({ label, onPress, kind = 'primary', icon: name, size = 'm
     primary: [c.primary, c.onPrimary], pale: [c.tint, c.primary], soft: ['transparent', c.primary], softBad: ['transparent', c.bad], accent: [c.accent, c.onAccent], glass: ['#FFFFFF2E', '#FFFFFF'],
     good: [c.good, c.onStatus], bad: [c.bad, c.onStatus], warn: [c.warn, c.onStatus],
   }[kind];
-  const height = { sm: 40, md: 52, lg: 64 }[size];
-  const text = { sm: 14.5, md: 16.5, lg: 20 }[size];
+  const height = { sm: 36, md: 48, lg: 64 }[size];
+  const text = { sm: 13.5, md: 15.5, lg: 20 }[size];
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      hitSlop={size === 'sm' ? 4 : 0} // keeps a 48pt target
+      hitSlop={size === 'sm' ? 6 : 0} // keeps a 48pt target
       style={({ pressed }) => [
         styles.button,
-        { minHeight: height, paddingHorizontal: size === 'sm' ? 14 : 18, borderRadius: r.control, backgroundColor: bg, borderWidth: kind === 'soft' || kind === 'softBad' ? 2 : kind === 'pale' ? 1 : 0, borderColor: fg },
+        { minHeight: height, paddingHorizontal: size === 'sm' ? 14 : 18, borderRadius: r.control, backgroundColor: bg, borderWidth: kind === 'soft' || kind === 'softBad' ? 1 : 0, borderColor: fg },
         { opacity: disabled ? 0.45 : pressed ? 0.75 : 1 },
         style,
       ]}>
       {name && <Icon name={name} size={text + 4} color={fg} />}
-      <Text style={{ fontSize: fs(text), color: fg, textAlign: 'center', flexShrink: 1, ...font(600) }}>{label}</Text>
+      <Text style={{ fontSize: fs(text), color: fg, textAlign: 'center', flexShrink: 1, ...font(500) }}>{label}</Text>
     </Pressable>
   );
 }
 
-export function TextButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+/** A quiet action. `lead`: plain words before it on the same line, such as a question. */
+export function TextButton({ lead, label, accessibilityLabel, onPress, disabled }: { lead?: string; label: string; accessibilityLabel?: string; onPress: () => void; disabled?: boolean }) {
   const { c, fs, font } = useTheme();
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} hitSlop={4}
+    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} hitSlop={4}
       style={({ pressed }) => [styles.textButton, { opacity: disabled ? 0.4 : pressed ? 0.5 : 1 }]}>
-      <Text style={{ fontSize: fs(16), color: c.primary, textAlign: 'center', textDecorationLine: 'underline', ...font(600) }}>{label}</Text>
+      <Text style={{ fontSize: fs(14.5), color: c.primary, textAlign: 'center', ...font(500) }}>{!!lead && <Text style={{ color: c.muted, ...font(400) }}>{lead} </Text>}{label}</Text>
     </Pressable>
   );
 }
@@ -174,26 +175,30 @@ export function TextButton({ label, onPress, disabled }: { label: string; onPres
 export function RoundButton({ icon: name, label, color, onPress }: { icon: IconName; label: string; color: readonly string[]; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => ({ alignItems: 'center', gap: 10, opacity: pressed ? 0.8 : 1, transform: [{ scale: pressed ? 0.95 : 1 }] })}>
-      <View style={[styles.round, { backgroundColor: color[0] }]}><Icon name={name} size={32} color={color[1]} /></View>
+      <View style={[styles.round, { backgroundColor: color[0] }]}><Icon name={name} size={30} color={color[1]} /></View>
       <Txt kind="heading" color="#FFFFFF">{label}</Txt>
     </Pressable>
   );
 }
 
-export function Field({ label, style, ...props }: TextInputProps & { label: string; style?: StyleProp<TextStyle> }) {
+/** `right`: a small button inside the field, at its end. */
+export function Field({ label, right, style, ...props }: TextInputProps & { label: string; right?: ReactNode; style?: StyleProp<TextStyle> }) {
   const { c, r, fs, font } = useTheme();
   const [focused, setFocused] = useState(false);
   return (
     <View style={{ gap: 6 }}>
-      <Txt kind="label">{label}</Txt>
+      <Txt kind="small">{label}</Txt>
+      <View>
       <TextInput
         accessibilityLabel={label}
         placeholderTextColor={c.muted}
         {...props}
         onFocus={(e) => { setFocused(true); props.onFocus?.(e); }}
         onBlur={(e) => { setFocused(false); props.onBlur?.(e); }}
-        style={[styles.input, { fontSize: fs(17), backgroundColor: c.card, borderColor: focused ? c.primary : c.line, borderRadius: r.control, color: c.text, ...font(400) }, style]}
+        style={[styles.input, { fontSize: fs(15.5), backgroundColor: c.card, borderColor: focused ? c.primary : c.line, borderRadius: r.control, color: c.text, ...font(400) }, !!right && { paddingRight: 76 }, style]}
       />
+      {right && <View style={styles.inField}>{right}</View>}
+      </View>
     </View>
   );
 }
@@ -239,17 +244,16 @@ export function Row({ left, title, detail, alert, subtitle, right, color, onPres
   );
 }
 
-/** The icon of a Row. With a `color` it is a result (taken, missed): a solid disc. */
+/** The icon of a Row. With a `color` it is a result (taken, missed): on a pale disc. Even sizes, so the icon is exactly in the middle. */
 export function IconTile({ name, color }: { name: IconName; color?: string }) {
-  const { c } = useTheme();
-  return <View style={[styles.tile, { backgroundColor: color }]}><Icon name={name} size={color ? 19 : 26} color={color && c.onStatus} /></View>;
+  return <View style={[styles.tile, { backgroundColor: color && color + '24' }]}><Icon name={name} size={color ? 18 : 24} color={color} /></View>;
 }
 
 export function Avatar({ name, size = 40 }: { name: string; size?: number }) {
   const { c, font } = useTheme();
   return (
     <View style={{ width: size, height: size, borderRadius: size / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accent }}>
-      <Text style={{ fontSize: size * 0.45, color: c.onAccent, ...font(700) }}>{name.trim().slice(0, 1).toUpperCase() || '?'}</Text>
+      <Text style={{ fontSize: size * 0.45, color: c.onAccent, ...font(600) }}>{name.trim().slice(0, 1).toUpperCase() || '?'}</Text>
     </View>
   );
 }
@@ -298,7 +302,7 @@ export function Segmented<T extends string>({ options, value, onChange }: { opti
       {(Object.keys(options) as T[]).map((k) => (
         <Pressable key={k} accessibilityRole="radio" accessibilityState={{ checked: k === value }} onPress={() => onChange(k)} hitSlop={{ top: 4, bottom: 4 }}
           style={[styles.segment, { borderRadius: Math.max(r.control - 3, 2) }, k === value && { backgroundColor: c.primary }]}>
-          <Text style={{ fontSize: fs(14.5), color: k === value ? c.onPrimary : c.text, textAlign: 'center', ...font(600) }}>{options[k]}</Text>
+          <Text style={{ fontSize: fs(13.5), color: k === value ? c.onPrimary : c.text, textAlign: 'center', ...font(500) }}>{options[k]}</Text>
         </Pressable>
       ))}
     </View>
@@ -317,20 +321,20 @@ export function TabBar<T extends string>({ tabs, value, onChange }: { tabs: Reco
     <View style={{ backgroundColor: c.card }}>
       <View accessibilityRole="tablist" style={styles.tabs}>
         <Animated.View pointerEvents="none" style={{ ...styles.marker, width: `${100 / keys.length}%`, transform: [{ translateX: `${keys.indexOf(value) * 100}%` }], ...glide('transform', 320) }}>
-          <View style={{ width: '100%', height: 4, backgroundColor: c.primary }} />
+          <View style={{ width: '100%', height: 2, backgroundColor: c.primary }} />
         </Animated.View>
         {keys.map((k) => {
           const on = k === value;
           const [name, label] = tabs[k];
           return (
             <Pressable key={k} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => onChange(k)} style={styles.tab}>
-              <View style={{ height: 32, justifyContent: 'center' }}>
-                <Animated.View style={{ opacity: on ? 0 : 1, ...glide('opacity', 200) }}><Icon name={name} size={26} color={c.muted} /></Animated.View>
-                <Animated.View style={{ ...styles.tabIcon, opacity: on ? 1 : 0, ...glide('opacity', 200) }}><Icon name={name} size={26} /></Animated.View>
+              <View style={{ height: 24, justifyContent: 'center' }}>
+                <Animated.View style={{ opacity: on ? 0 : 1, ...glide('opacity', 200) }}><Icon name={name} size={22} color={c.muted} /></Animated.View>
+                <Animated.View style={{ ...styles.tabIcon, opacity: on ? 1 : 0, ...glide('opacity', 200) }}><Icon name={name} size={22} /></Animated.View>
               </View>
               {/* four words must fit next to each other, so they grow less than other text */}
               <Animated.Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.2}
-                style={{ fontSize: Math.min(fs(13.5), 15), color: on ? c.primary : c.muted, textAlign: 'center', ...font(600), ...glide('color', 200) }}>{label}</Animated.Text>
+                style={{ fontSize: Math.min(fs(11.5), 15), color: on ? c.primary : c.muted, textAlign: 'center', ...font(500), ...glide('color', 200) }}>{label}</Animated.Text>
             </Pressable>
           );
         })}
@@ -382,17 +386,18 @@ const styles = StyleSheet.create({
   footer: { paddingHorizontal: 20, paddingVertical: 12, width: '100%', maxWidth: 560, alignSelf: 'center' },
   button: { flexDirection: 'row', gap: 8, justifyContent: 'center', alignItems: 'center', paddingVertical: 8, borderCurve: 'continuous' },
   textButton: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 10 },
-  round: { width: 80, height: 80, borderRadius: 40, borderWidth: 4, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' }, // the ring keeps green visible on a green sky,
-  input: { minHeight: 54, borderWidth: 2, borderCurve: 'continuous', paddingHorizontal: 14 },
+  round: { width: 76, height: 76, borderRadius: 38, borderWidth: 3, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' }, // the ring keeps green visible on a green sky,
+  input: { minHeight: 48, borderWidth: 1, borderCurve: 'continuous', paddingHorizontal: 14 },
+  inField: { position: 'absolute', right: 4, top: 0, bottom: 0, justifyContent: 'center' },
   card: { borderCurve: 'continuous', padding: 16, gap: 12 },
   group: { borderCurve: 'continuous', paddingHorizontal: 16, paddingVertical: 2 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 64, paddingVertical: 10 },
-  tile: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingVertical: 8 },
+  tile: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   hero: { overflow: 'hidden', borderCurve: 'continuous', padding: 20, gap: 6 },
   segmented: { flexDirection: 'row', padding: 3, borderCurve: 'continuous' },
-  segment: { flex: 1, minHeight: 44, justifyContent: 'center', paddingHorizontal: 4, borderCurve: 'continuous' },
+  segment: { flex: 1, minHeight: 40, justifyContent: 'center', paddingHorizontal: 4, borderCurve: 'continuous' },
   tabs: { flexDirection: 'row', width: '100%', maxWidth: 560, alignSelf: 'center' },
-  tab: { flex: 1, alignItems: 'center', gap: 2, paddingTop: 10, paddingBottom: 8 },
+  tab: { flex: 1, alignItems: 'center', gap: 2, paddingTop: 7, paddingBottom: 5 },
   tabIcon: { position: 'absolute', inset: 0, justifyContent: 'center' },
   marker: { position: 'absolute', top: 0, left: 0 },
   notice: { flexDirection: 'row', gap: 12, padding: 14, borderCurve: 'continuous' },

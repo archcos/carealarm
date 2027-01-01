@@ -5,6 +5,7 @@ import { Alert, AppState, Linking, Pressable, View } from 'react-native';
 import { Greeting } from '@/components/greeting';
 import { SaveAccount } from '@/components/save-account';
 import { Sky } from '@/components/sky';
+import { Steps } from '@/components/steps';
 import { useTheme } from '@/components/theme';
 import { Avatar, Button, Field, Group, Icon, Notice, Row, Screen, Section, Txt } from '@/components/ui';
 import { myId, supabase } from '@/lib/supabase';
@@ -148,6 +149,13 @@ export default function Caregiver() {
           </View>
         </>
       ) : <Button label="Add a patient" icon="add" kind="soft" onPress={() => setAdding(true)} />}
+      {patients?.length === 0 && (
+        <Steps title="How it works" steps={[
+          ['people', 'Get the code', 'Open CareAlarm on their phone. The code is under People.'],
+          ['pill', 'Add their medicines', 'You choose the times, and can record a message in your own voice.'],
+          ['bell', 'We keep you posted', 'Their phone rings like a call. We tell you if a medicine is missed.'],
+        ]} />
+      )}
     </Screen>
   );
 }
