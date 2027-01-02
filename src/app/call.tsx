@@ -29,6 +29,8 @@ export default function Call() {
   const [canPickTime] = useState(() => load('lateTaking') !== 'off'); // a picked time is mostly after the dose counts as missed
   const [picking, setPicking] = useState(false);
   const [pickedAt, setPickedAt] = useState<number>();
+  const [room, setRoom] = useState(0); // height left between the words and the buttons
+  const mochi = Math.min(240, room / 1.5); // the sun reaches 0.75 of this above the middle: it must not cover the medicine name
   // worried when the first ring was not answered
   const [mood] = useState<Mood>(() => Date.now() - Number(doseAt) >= RETRY_MIN * 60_000 && !load('log')[doseKey(medId, Number(doseAt))] ? 'worried' : 'ring');
   // Recorded video wins, then recorded voice, then text-to-speech. All play from disk: no data needed.
@@ -97,9 +99,9 @@ export default function Call() {
         <Txt kind="title" color={c.onHeroMuted} center>{med.dose}</Txt>
       </View>}
       {!picking && (med.videoUri ? <VideoView player={video} style={styles.video} contentFit="contain" nativeControls /> : (
-        <View style={styles.center}>
-          <Rings size={340} style={{ position: 'absolute' }} />
-          <BigMochi mood={mood} />
+        <View style={styles.center} onLayout={(e) => setRoom(e.nativeEvent.layout.height)}>
+          <Rings size={mochi * 1.42} style={{ position: 'absolute' }} />
+          <BigMochi mood={mood} size={mochi} />
         </View>
       ))}
       {/* the two answers stay large: a half-asleep patient must not miss them */}

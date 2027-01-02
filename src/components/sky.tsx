@@ -57,17 +57,17 @@ export function Sky({ mood, size = 136, children }: { mood: Mood; size?: number;
 }
 
 /** Mochi in the middle of a full screen, with the sun or moon behind. `rising`: it comes up now. */
-export function BigMochi({ mood, rising }: { mood: Mood; rising?: boolean }) {
+export function BigMochi({ mood, size = 240, rising }: { mood: Mood; size?: number; rising?: boolean }) {
   const still = useReducedMotion();
   return (
     <View>
       <Animated.View style={[
-        { position: 'absolute', right: -60, top: -110 },
-        rising && !still && { animationName: { from: { transform: [{ translateY: 110 }, { scale: 0.6 }] }, to: { transform: [{ translateY: 0 }, { scale: 1 }] } }, animationDuration: '0.6s', animationTimingFunction: 'ease-out' },
+        { position: 'absolute', right: -size * 0.25, top: -size * 0.46 },
+        rising && !still && { animationName: { from: { transform: [{ translateY: size * 0.46 }, { scale: 0.6 }] }, to: { transform: [{ translateY: 0 }, { scale: 1 }] } }, animationDuration: '0.6s', animationTimingFunction: 'ease-out' },
       ]}>
-        <SkyLight size={250} />
+        <SkyLight size={size * 1.04} />
       </Animated.View>
-      <Mascot mood={mood} size={240} />
+      <Mascot mood={mood} size={size} />
     </View>
   );
 }
